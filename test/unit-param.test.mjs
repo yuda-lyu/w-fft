@@ -1,6 +1,7 @@
 /* eslint-disable no-new-wrappers, no-sparse-arrays */
 //包裝物件(new Number等)與稀疏陣列為刻意之無效輸入, 故關閉上列規則
 import assert from 'assert'
+import vm from 'vm'
 import wf from '../src/WFft.mjs'
 import { parseN2 } from '../src/_chkParam.mjs'
 import expectInvalid from './tools/expectInvalid.mjs'
@@ -416,6 +417,96 @@ describe(`opt`, function() {
             assert.strict.deepStrictEqual(r0, en.call(d, null))
             assert.strict.deepStrictEqual(r0, en.call(d, {}))
             assert.strict.deepStrictEqual(r0, en.call(d, Object.create(null)))
+        })
+
+        it(`should judge opt only by its prototype, not by Symbol.toStringTag, when ${en.name}`, async function() {
+            //spec §4 V4: opt須為一般物件(原型為Object.prototype或null; 不讀Symbol.toStringTag); §3.6 O1
+            let r0 = en.call(d)
+
+            //偽稱他種類之標籤: 原型為Object.prototype, 仍為一般物件
+            assert.strict.deepStrictEqual(r0, en.call(d, { [Symbol.toStringTag]: 'Array' }))
+
+            //標籤之存取器不被呼叫(判型不讀Symbol.toStringTag)
+            let nTag = 0
+            let optTagGetter = {
+                get [Symbol.toStringTag]() {
+                    nTag++
+                    return 'Object'
+                },
+            }
+            assert.strict.deepStrictEqual(r0, en.call(d, optTagGetter))
+            assert.strict.ok(nTag === 0, 'Symbol.toStringTag of opt must not be read')
+
+            //標籤之存取器拋錯亦不影響(不讀即不拋)
+            let optTagThrow = {
+                get [Symbol.toStringTag]() {
+                    throw new Error('internal boom')
+                },
+            }
+            assert.strict.deepStrictEqual(r0, en.call(d, optTagThrow))
+
+            //包裝一般物件之Proxy, 其get陷阱對Symbol鍵拋錯: 判型只依getPrototypeOf, 字串鍵照常讀取
+            let optProxyTag = new Proxy({}, {
+                get(t, k, rcv) {
+                    if (typeof k === 'symbol') {
+                        throw new Error('internal boom')
+                    }
+                    return Reflect.get(t, k, rcv)
+                },
+            })
+            assert.strict.deepStrictEqual(r0, en.call(d, optProxyTag))
+
+            //arguments物件之原型為Object.prototype, 為一般物件
+            let optArgs = (function() {
+                return arguments
+            })()
+            assert.strict.deepStrictEqual(r0, en.call(d, optArgs))
+
+            //模組命名空間物件之原型為null, 為一般物件
+            let optNs = await import('./tools/expectInvalid.mjs')
+            assert.strict.deepStrictEqual(r0, en.call(d, optNs))
+        })
+
+        it(`should accept plain objects of another realm and plain Proxies as opt when ${en.name}`, async function() {
+            //spec §4 V4: 他realm(vm新context)之一般物件亦為一般物件, 其鍵照常讀取
+            let r0 = en.call(d)
+            assert.strict.deepStrictEqual(r0, en.call(d, vm.runInNewContext('({})')))
+            assert.strict.deepStrictEqual(r0, en.call(d, vm.runInNewContext('Object.create(null)')))
+            assert.strict.deepStrictEqual(en.call(d, { type: 'pow2' }), en.call(d, vm.runInNewContext(`({ type: 'pow2' })`)))
+            assert.strict.deepStrictEqual(r0, en.call(d, new Proxy({}, {})))
+        })
+
+        it(`should throw invalid opt for objects whose prototype is neither Object.prototype nor null when ${en.name}`, async function() {
+            //spec §4 V4,§3.6 O1: 原型非Object.prototype或null者非一般物件; 判型即拋錯(已撤銷之Proxy、getPrototypeOf陷阱拋錯)亦無效
+            //原型為手造之無原型物件(非他realm之原生Object原型)
+            expectInvalid(() => en.call(d, Object.create(Object.create(null))), 'invalid opt: must be an object')
+            let protoFake = Object.create(null)
+            protoFake.constructor = function Foo() {}
+            expectInvalid(() => en.call(d, Object.create(protoFake)), 'invalid opt: must be an object')
+            //原型為類別實例
+            expectInvalid(() => en.call(d, Object.create(new (class A {})())), 'invalid opt: must be an object')
+            //已撤銷之Proxy
+            let pr = Proxy.revocable({}, {})
+            pr.revoke()
+            expectInvalid(() => en.call(d, pr.proxy), 'invalid opt: must be an object')
+            //getPrototypeOf陷阱拋錯
+            let optProtoThrow = new Proxy({}, {
+                getPrototypeOf() {
+                    throw new Error('internal boom')
+                },
+            })
+            expectInvalid(() => en.call(d, optProtoThrow), 'invalid opt: must be an object')
+        })
+
+        it(`should report the first key read when every key read of a plain-object Proxy throws, when ${en.name}`, async function() {
+            //spec §4 V4,V11: opt判型只依原型(為一般物件), 其後鍵之讀取拋錯即該鍵無效; 讀鍵順序為useOneTurn(有者)再type
+            let optAllThrow = new Proxy({}, {
+                get() {
+                    throw new Error('internal boom')
+                },
+            })
+            let msg = en.hasOneTurn ? 'invalid opt.useOneTurn: must be a boolean' : `invalid opt.type: must be one of 'dft', 'pow2'`
+            expectInvalid(() => en.call(d, optAllThrow), msg)
         })
 
         let badTypes = [

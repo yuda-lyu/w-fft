@@ -4,9 +4,9 @@
 
 ## R-PARAM-01 輸入參數之檢測
 
-**規格(單一來源)**:跨套件規格〈輸入參數之檢測機制〉(`C:\opensrcOper\dspec\輸入參數之檢測機制.md`,2026-10-31 改寫).本節只記本套件如何套用,判準以該規格為準,不重抄.適用其中已確定之部分:N2、範圍子型、B1、S3、A1、O1、K3～K6、K9、§5.1(同步數值計算 throw Error)、§6(訊息,不帶值).待確認之 Q1、Q2 與本套件無關(訊息一律不帶值).
+**規格(單一來源)**:跨套件規格〈輸入參數之檢測機制〉(主控規格庫 `dspec/輸入參數之檢測機制.md`,2026-10-31 改寫;opt 之 §4 V4 於 2026-11-30 改為丙案).本節只記本套件如何套用,判準以該規格為準,不重抄.適用其中已確定之部分:N2、範圍子型、B1、S3、A1、O1、K3～K6、K9、§5.1(同步數值計算 throw Error)、§6(訊息,不帶值).待確認之 Q1、Q2 與本套件無關(訊息一律不帶值).
 
-**單一擁有者**:`src/_chkParam.mjs`(本套件內之小型輔助函數,集中於單一檔案;**wsemi 共用檢測函數發布後改用之**,屆時刪除本檔之等價實作並改 import).不得用 wsemi `cdbl`／`cint` 作判定(非數字回 0),不得用 `isnum`／`ispnum`／`isp0num`(收 `'0x10'`、`'Infinity'`,較規格寬).
+**單一擁有者**:`src/_chkParam.mjs`(本套件內之小型輔助函數,集中於單一檔案;**wsemi 共用檢測函數發布後改用之**,屆時刪除本檔之等價實作並改 import).O1(opt 本身)之判定已改用 wsemi `isPlainObj`(1.9.91 起對外;深層匯入 `wsemi/src/isPlainObj.mjs`,建置時打包進 UMD),本套件不再自寫判型.不得用 wsemi `cdbl`／`cint` 作判定(非數字回 0),不得用 `isnum`／`ispnum`／`isp0num`(收 `'0x10'`、`'Infinity'`,較規格寬).
 
 ### 規則
 
@@ -15,7 +15,7 @@
 - **R-PARAM-01.3 二維**:`mat` 須為非空**矩形**陣列(各列為陣列且長度等於第 0 列,不補 0、不截斷);訊息帶兩層索引.`ifft1d`／`ifft2d` 之元素為 `[re,im]` 長度 2 之陣列,兩者皆 N2,缺項不補 0.
 - **R-PARAM-01.4 K4 檢測之值即使用之值**:數字字串轉換後才進入運算(轉換結果寫入新陣列,不改寫呼叫端資料);`_fft1d`／`_fft2d` 以下之核心只收已轉換之數字.`filter1d`／`filter2d` 內部之 fft→ifft 以內部核心銜接,不對自產之中間值再檢.
 - **R-PARAM-01.5 純量(N2 範圍子型)**:`dt` 為正數;`hzStart`、`hzEnd` 為非負數;一律排除 `Infinity`;數字字串轉換後才使用.
-- **R-PARAM-01.6 opt**:`undefined`／`null` 視為未給;其他非一般物件(陣列、函數、`Date`、`Map`、類別實例、原始值)throw `invalid opt: must be an object`;鍵為 `undefined`／`null` 取預設,**給了而無效即 throw,不靜默改用預設**(K3);未宣告之鍵忽略(V7);不改寫呼叫端之 opt(V9);存取器拋錯視為無效(V11).`opt.useOneTurn` 為 B1(只收 true／false,預設 true);`opt.type` 為 S3 列舉('dft'、'pow2',預設 'dft').
+- **R-PARAM-01.6 opt**:`undefined`／`null` 視為未給;其他非一般物件(陣列、函數、`Date`、`Map`、類別實例、原始值)throw `invalid opt: must be an object`;一般物件以 wsemi `isPlainObj` 判定,只看原型(`Object.prototype`、`null`,或他 realm 之原生 `Object` 原型),不讀 `Symbol.toStringTag`、不呼叫存取器,判型拋錯(已撤銷之 Proxy、`getPrototypeOf` 陷阱拋錯)為非一般物件(規格 §4 V4、§3.6 O1);故 `arguments` 物件、模組命名空間物件、帶 `Symbol.toStringTag` 之一般物件為一般物件,原型為手造之無原型物件者非;鍵為 `undefined`／`null` 取預設,**給了而無效即 throw,不靜默改用預設**(K3);未宣告之鍵忽略(V7);不改寫呼叫端之 opt(V9);存取器拋錯視為無效(V11).`opt.useOneTurn` 為 B1(只收 true／false,預設 true);`opt.type` 為 S3 列舉('dft'、'pow2',預設 'dft').
 - **R-PARAM-01.7 訊息**:`invalid <名稱>: must be <種類描述>`,英文固定詞彙,不帶輸入值(K9);種類描述:`a valid number`、`a positive number`、`a non-negative number`、`a non-empty array`、`an array of 2 elements`、`an array with the same length as mat[0]`、`a boolean`、`one of 'dft', 'pow2'`、opt 為 `an object`.失敗通道:同步 throw Error(§5.1).
 - **R-PARAM-01.8 JSDoc**:每個參數與 opt 鍵以文字寫明種類名稱與處置(§8 V23),`{型別}` 欄只作說明.
 
@@ -40,8 +40,10 @@
 
 - 站點全集(對外函數,應為 8 行):`git grep --untracked -n -E "^    (fft|ifft|spectrum|filter)[12]d,$" -- src/WFft.mjs`
 - 已套(各入口檢測呼叫,每檔 import 一行加呼叫):`git grep --untracked -c -E "chkArr\(|chkArrCplx\(|chkMat\(|chkMatCplx\(|chkNum\(|chkOpt\(|optType\(|optUseOneTurn\(" -- "src/*.mjs"`;期望 8 個入口檔皆有命中(`fft1d`、`ifft1d`、`fft2d`、`ifft2d`、`spectrum1d`、`spectrum2d`、`filter1d`、`filter2d`).
-- 殘留舊式(應為 0 筆):`git grep --untracked -n -E "get\(opt|from 'wsemi|ispnum|isp0num|cdbl" -- src`
+- 殘留舊式(應為 0 筆):`git grep --untracked -n -E "get\(opt|ispnum|isp0num|cdbl|toString\.call|function isObj" -- src`
+- 引用 wsemi(應恰 1 筆,為 `_chkParam.mjs` 之 `import isPlainObj from 'wsemi/src/isPlainObj.mjs'`;新增者須先於本帳本登錄):`git grep --untracked -n -E "from 'wsemi" -- src`
 - 判準:已套＝8 個入口於入口以 `_chkParam.mjs` 宣告種類並以其回傳值運算;刻意不套＝非匯出之內部核心(`_fft1d`、`_fft2d`、`_fft1dDft`、`_fft1dPow2`、`_fft2dDft`、`_fft2dPow2`、`get2n`,只收已檢測轉換之數字)與 `WFft.mjs` 之物件匯出;未套＝無.
+- 範圍外(另案):規格 §4 V4 丙(2026-11-30 裁示)之「opt 給了而非一般物件時,無嚴格鍵者視為未給、不報錯」與「只讀自有屬性」尚未套用:現況仍拒 `invalid opt: must be an object`(`chkOpt`),鍵以 `opt[key]` 讀取(含繼承之鍵);改回時一併改用 wsemi `getOptReader`,屆時改本條與 README.
 
 ### 已知不處理(本輪範圍外,現況保留)
 
@@ -51,14 +53,15 @@
 
 ### 破壞性變更紀錄
 
+- 2026-12-01(第 789 項,待發布):opt 本身之一般物件判定改用 wsemi `isPlainObj`(訊息不變).改為接受(原 `invalid opt: must be an object`):帶 `Symbol.toStringTag` 之一般物件(含其存取器拋錯者)、`arguments` 物件、模組命名空間物件、get 陷阱對 Symbol 鍵拋錯之 Proxy(包裝一般物件者);改為拒收(原接受):原型為手造之無原型物件者(如 `Object.create(Object.create(null))`).連帶:包裝一般物件而每次讀鍵皆拋錯之 Proxy,由 `invalid opt: must be an object` 改報第一個讀取之鍵(`opt.useOneTurn` 或 `opt.type`).不變:他 realm 之一般物件、`Object.create(null)`、陣列、函數、`Date`、`Map`、類別實例、已撤銷之 Proxy.詳 README〈Breaking changes〉.
 - 長度不足之 `spectrum*`／`filter*` 入口拋錯:見 R-LEN-01.
 - 2026-10-31(本規則首次套用):全部對外函數入口檢測,詳 README〈Breaking changes〉:資料元素為 N2、非陣列／空陣列／非矩形／缺項補 0／截斷皆報錯、`dt`／`hzStart`／`hzEnd` 排除 `Infinity` 與 `'0x10'`、opt 非一般物件報錯、`opt.useOneTurn` 非布林報錯(原以真值判定)、`opt.type` 為 `null` 取預設(原報錯)、訊息改為不帶值之新格式(原 `invalid type[abc]`、`dt[x] is not a positive number`).
 
 ### 測試對應
 
-- 測試檔:`test/unit-param.test.mjs`(規格 §8 V24 矩陣之翻譯:數字類 31 種無效輸入 × 8 個函數 × 兩路徑;K4 數字字串輸入之結果與數值相同;資料陣列結構與索引;opt 非物件／`null`／`{}`／各鍵錯種類／`null` 取預設／存取器拋錯／凍結之 opt;布林矩陣)、`test/pow2.test.mjs` 之 type 無效案(訊息不帶值).
+- 測試檔:`test/unit-param.test.mjs`(規格 §8 V24 矩陣之翻譯:數字類 31 種無效輸入 × 8 個函數 × 兩路徑;K4 數字字串輸入之結果與數值相同;資料陣列結構與索引;opt 非物件／`null`／`{}`／各鍵錯種類／`null` 取預設／存取器拋錯／凍結之 opt;opt 只依原型判定〔不讀 `Symbol.toStringTag`、`arguments`、模組命名空間〕、他 realm 與 Proxy、原型非 `Object.prototype`／`null` 即拒、讀鍵皆拋錯之 Proxy 報第一個鍵,各 × 8 個函數;布林矩陣)、`test/pow2.test.mjs` 之 type 無效案(訊息不帶值).
 - 全套:`npm test`;單檔:`node node_modules/mocha/bin/mocha.js --no-parallel test/unit-param.test.mjs --timeout 180000`.
-- 品質:變異測試 44 個變異殺死 42,存活 2 皆為等價變異(見 `sgud/exp/experience.md`).
+- 品質:變異測試 44 個變異殺死 42,存活 2 皆為等價變異(見 `sgud/exp/experience.md`);opt 判型(2026-12-01)另 8 個變異全殺(還原舊判定、只看 `typeof`、不檢、只看 toString 標籤、不收他 realm、原型之原型為 null 即收、判型不捕捉例外、舊判定去掉標籤),其中「不收他 realm」只有他 realm 之案抓得到.
 
 ## R-LEN-01 輸入長度不足以產生有意義之頻譜或濾波結果時,入口即拋錯
 

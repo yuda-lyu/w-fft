@@ -23,7 +23,7 @@
 - **訊息寫法**:派工例為 `must have at least N elements`,但規格 V19 與本套件既有訊息(`must be an array with the same length as mat[0]`)皆為 `must be <描述>`,故採 `must be an array with at least N elements|rows|columns`(含例之關鍵詞 `at least N elements`);2D 以名稱區分維度(列 `mat`、行 `mat[0]`)並於描述寫 rows／columns.
 - **既有測試之基準資料要跟著檢**:`unit-param` 之 `spectrum2d` 基準為 2×4,新規則下會拋最小長度錯誤(元素無效類測試因元素檢測先於長度而照樣綠,有效資料類測試才紅),改為 4×4 之 `2dq` 形狀(第 2、3 列重複第 0、1 列,使列優先掃描之第一個無效元素仍為第 p 個).`unit-len1` 之長度 1 `filter`/`spectrum` 斷言隨規則廢止,改由 `unit-minlen` 斷言拋錯,不放寬規則去保舊測試.
 - **本套件 4 個函數檔為 CRLF,`_chkParam.mjs` 等為 LF**:變異腳本以字串取代植入變異時,須先把讀入之內容 `replace(/\r\n/g, '\n')`,否則多行 `from` 字串不吻合(`NOT-APPLIED`).測試輔助 `expectInvalid` 抽至 `test/tools/`,`unit-param` 與 `unit-minlen` 共用(同一 helper 只定義一次).
-- **下游**:盤 `C:/opensrc`(120 個套件,以 node 遞迴走訪、不跟進連結,sanity 為 111 個 package.json 依賴 wsemi)無任何 `package.json` 依賴 `w-fft`,原始碼亦無呼叫四函數者.
+- **下游**:盤本機之自有套件庫根(120 個套件,以 node 遞迴走訪、不跟進連結,sanity 為 111 個 package.json 依賴 wsemi)無任何 `package.json` 依賴 `w-fft`,原始碼亦無呼叫四函數者.
 
 ## `dft` 長度 1(2026-10-31,R-DFT-01)
 
@@ -33,3 +33,11 @@
 - **測試預言獨立於被測物**:以樸素 O(n²) DFT(依定義)當預言,對 1D n=1..9、2D 1..5×1..5 全形狀比對,不以 `pow2` 或 mathjs 互驗(兩者之一有誤時互驗會掩蓋).`dft` 與 `pow2` 之一致性須先推導關係(n 整除補零後之 N 時 `pow2` bin `k*N/n` 等於 `dft` bin k;ifft 輸出總和為頻譜直流分量之實部)再寫斷言,不可直接比整個輸出(點數本來就不同).
 - **`filter` 之全通帶驗證**:`useOneTurn:false`、`hzStart:0`、`hzEnd:1e6`(`hzEnd` 排除 `Infinity`)時輸出應等於輸入,是檢驗 fft→遮罩→ifft 鏈對長度 1 是否正確之簡單不變式;修前 `dft` 回 0(實測;依程式,頻譜為 `[undefined, undefined]`,反向填值之 `get(arr,'0.0',0)` 遇 `undefined` 取預設 0),修後回原值.
 - **變異測試**:14 個變異(還原修正、僅 n>1 才轉換之變體、re/im 對調、共軛、虛部恆 0、反向取虛部、`get2n` 最小值改 2、`type` 恆走 dft、`filter` 排除直流等)全殺;還原修正之 4 個(M01～M04)只有新測試抓得到,印證舊測試對此缺陷無覆蓋.變異腳本逐檔記錄 `byFile`(哪些測試檔抓到)以分辨新舊測試之貢獻.
+
+## opt 之一般物件判定改用 wsemi `isPlainObj`(2026-12-01,第 789 項,R-PARAM-01.6)
+
+- **換前逐案比對新舊判定**:舊自寫判定以 `Object.prototype.toString.call(o) === '[object Object]'` 加「原型為 null 或原型之原型為 null」;與 wsemi `isPlainObj`(只看原型)之差異只在邊界:帶 `Symbol.toStringTag` 者、`arguments`、模組命名空間、get 陷阱對 Symbol 鍵拋錯之 Proxy 由拒改收;原型為手造無原型物件者由收改拒.他 realm(`vm.runInNewContext`)、`Object.create(null)`、已撤銷之 Proxy、`getPrototypeOf` 陷阱拋錯者兩者相同.逐子案比對(舊函數抄自 HEAD)比只看整案紅綠可靠:一案內多個子斷言時,修前紅只證明第一個子斷言有鑑別力.
+- **「不呼叫存取器」要用計數斷言**:`Symbol.toStringTag` 之存取器回 `'Object'` 時,舊判定也判為一般物件(結果相同),只有斷言「存取器呼叫 0 次」才分得出.
+- **判型改寬之連帶**:包裝一般物件而 get 陷阱一律拋錯之 Proxy,舊判定在讀標籤時即拋而拒;新判定收下後由第一個讀取之鍵(`useOneTurn` 或 `type`)報錯.訊息改變處須補測試並寫入 README.
+- **建置**:`src/` 首次引用 wsemi(深層匯入 `wsemi/src/isPlainObj.mjs`),rollup 無 external 而打包進 UMD(約增 300 位元組);驗證時以 `rollupFiles` 輸出至暫存目錄,不重建入版控之 `dist/`.
+- **變異**:8 個(還原舊判定、只看 `typeof`、不檢、只看 toString 標籤、不收他 realm、原型之原型為 null 即收、不捕捉判型例外、舊判定去掉標籤)全殺;「不收他 realm」只被他 realm 之案(修前亦綠之鎖定案)抓到,故鎖定案不可因「修前即綠」而省略.

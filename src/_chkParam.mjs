@@ -1,7 +1,8 @@
 //輸入參數之檢測(本套件內之小型輔助函數, 集中於本檔; 規格為跨套件之[輸入參數之檢測機制])
 //種類: N2有效數字(含正數與非負數範圍子型), B1布林, S3列舉字串, A1資料陣列(元素為N2或[re,im]之N2對), O1一般物件(opt)
-//wsemi共用檢測函數發布後改用之, 見sgud/rule/rulebook.md R-PARAM-01
+//O1之判定用wsemi之isPlainObj; 其餘種類待wsemi共用檢測函數發布後改用之, 見sgud/rule/rulebook.md R-PARAM-01
 //訊息格式: `invalid <名稱>: must be <種類描述>`, 英文固定詞彙, 不帶輸入值; 檢測失敗一律同步throw Error
+import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 
 
 //數字字串之格式: 先去頭尾空白, 再須為十進位寫法(可帶正負號,小數點,科學記號)
@@ -164,30 +165,13 @@ function chkMinShape(vs, name, minRows, minCols) {
 }
 
 
-//O1一般物件, 原型為Object.prototype或null(跨realm者以原型之原型為null判定); 陣列,Date,Map,類別實例,函數,null皆非
-function isObj(o) {
-    try {
-        if (typeof o !== 'object' || o === null) {
-            return false
-        }
-        if (Object.prototype.toString.call(o) !== '[object Object]') {
-            return false
-        }
-        let p = Object.getPrototypeOf(o)
-        return p === null || Object.getPrototypeOf(p) === null
-    }
-    catch (err) {
-        return false
-    }
-}
-
-
 //opt本身, undefined與null視為未給(回傳空物件), 其他非一般物件throw; 不改寫呼叫端之opt
+//O1一般物件以wsemi之isPlainObj判定: 只看原型(Object.prototype, null, 或他realm之原生Object原型), 不讀Symbol.toStringTag, 不呼叫存取器, 判型拋錯(已撤銷之Proxy等)為非
 function chkOpt(opt) {
     if (opt === undefined || opt === null) {
         return {}
     }
-    if (!isObj(opt)) {
+    if (!isPlainObj(opt)) {
         throw new Error('invalid opt: must be an object')
     }
     return opt
