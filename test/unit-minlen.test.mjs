@@ -242,14 +242,15 @@ describe(`minimum input length: order of checks and scope`, function() {
         expectInvalid(() => wf.filter2d(mkMat(1, 1), 'x', 'y', 'z', 'q'), 'invalid mat: must be an array with at least 2 rows')
     })
 
-    it(`should report dt, hzStart, hzEnd and opt for long enough data (the length check does not mask them)`, async function() {
+    it(`should report dt, hzStart and hzEnd for long enough data (the length check does not mask them), and not throw for an invalid opt`, async function() {
 
         //spec R-LEN-01: 長度足夠時其餘參數之檢測照舊
         expectInvalid(() => wf.spectrum1d(mkArr(4), 'x'), 'invalid dt: must be a positive number')
         expectInvalid(() => wf.filter1d(mkArr(2), 1, 'y', 0.3), 'invalid hzStart: must be a non-negative number')
         expectInvalid(() => wf.filter1d(mkArr(2), 1, 0, 'z'), 'invalid hzEnd: must be a non-negative number')
-        expectInvalid(() => wf.spectrum2d(mkMat(4, 4), 1, { type: 'abc' }), `invalid opt.type: must be one of 'dft', 'pow2'`)
-        expectInvalid(() => wf.filter2d(mkMat(2, 2), 1, 0, 0.3, { useOneTurn: 'n' }), 'invalid opt.useOneTurn: must be a boolean')
+        //opt與其鍵之無效不throw(視為未給, 取預設; spec §2 K3、§4 V4丙), 故長度足夠時不報錯
+        assert.strict.deepStrictEqual(wf.spectrum2d(mkMat(4, 4), 1, { type: 'abc' }), wf.spectrum2d(mkMat(4, 4), 1))
+        assert.strict.deepStrictEqual(wf.filter2d(mkMat(2, 2), 1, 0, 0.3, { useOneTurn: 'n' }), wf.filter2d(mkMat(2, 2), 1, 0, 0.3))
     })
 
     it(`should not modify the input data when the length is too short`, async function() {

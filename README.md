@@ -17,7 +17,20 @@ To view some examples for more understanding, visit examples:
 
 ## Breaking changes
 
+### Invalid `opt` and invalid `opt` keys fall back to the defaults; underflow strings are no longer numbers (next release)
+`opt` is now read with wsemi `getOptReader`, and numbers are judged with wsemi `isenum` and `isbol` (the shared checks of the cross-package input-check rule). Data (`arr`, `mat`), `dt`, `hzStart` and `hzEnd` are required parameters and still throw when invalid; `opt` and its keys are optional, so an unexpected value is treated as not given and the default is used.
+
+- **`opt` given but not a plain object** (a number, string, boolean, array, function, `Date`, `Map`, class instance, revoked `Proxy`, ...) used to throw `invalid opt: must be an object`. It is now treated as not given: every key takes its default and nothing is thrown, and no key of such an object is read (a class instance with its own `type: 'pow2'` still gives `type: 'dft'`). `undefined` and `null` are unchanged (not given).
+- **`opt.type` and `opt.useOneTurn` given but invalid** (`type` not `'dft'` or `'pow2'`, `useOneTurn` not `true` or `false`, or reading the key throws) used to throw `invalid opt.type: must be one of 'dft', 'pow2'` or `invalid opt.useOneTurn: must be a boolean`. They now take their defaults (`'dft'` and `true`) and nothing is thrown, for all 8 functions (`fft*`/`ifft*` read only `type`). Both are ordinary keys, not exceptions to the fall-back rule: they are neither security related nor a choice of what is written or deleted; they select between two documented numerical definitions of the same result. Pass `opt.debug: true` (and optionally `opt.funLog`) to get a fixed-text warning that names the function, the key and the default used and never contains the value, for example `[w-fft fft1d] invalid opt.type: must be one of 'dft', 'pow2', using default 'dft'`.
+- **Only own properties of a plain `opt` are read, each once.** An inherited key (for example a polluted `Object.prototype.type`) is ignored; an accessor is called once, and an accessor that throws means the key is not given (before, `opt[key]` read inherited keys, and a throwing accessor threw `invalid opt.type: ...`).
+- **Numeric strings that underflow are no longer numbers.** A string such as `'1e-400'` or `'4.9e-325'` is non-zero but converts to 0; it used to be read silently as 0. Now an element of `arr`/`mat` throws `invalid arr[3]: must be a valid number`, and `hzStart`/`hzEnd` throw `invalid hzStart: must be a non-negative number` (`dt` already threw, since 0 is not positive). Strings such as `'0e-400'`, `'0.000'` and `'5e-324'` stay valid. The decimal notation accepted is unchanged.
+- **Long digit strings are rejected in linear time.** A string of tens of thousands of digits followed by an invalid character used to take seconds (quadratic regular-expression backtracking, about 3 seconds for 40,000 digits); it is now rejected immediately.
+- **Not changed**: the numeric results for valid input (compared bit for bit on 13,770 calls over all 8 functions, both `type` values, both `useOneTurn` values, number and numeric-string input), the public signatures, and the messages for invalid data, `dt`, `hzStart` and `hzEnd`.
+
 ### Plain-object check of `opt` (next release)
+
+*Superseded in part by the section above: a non-plain-object `opt` is no longer rejected (it is treated as not given), and invalid `opt.type` / `opt.useOneTurn` no longer throw. The prototype-only judgement of a plain object described here is unchanged.*
+
 Whether `opt` is a plain object is now judged only by its prototype (`Object.prototype`, `null`, or the native `Object.prototype` of another realm), with wsemi `isPlainObj`; `Symbol.toStringTag` is no longer read and no accessor is called. The message is unchanged (`invalid opt: must be an object`), and `undefined` and `null` still mean no options.
 
 - **Now accepted** (threw `invalid opt: must be an object` before): a plain object with a `Symbol.toStringTag` (also one whose getter throws), an `arguments` object, a module namespace object, and a `Proxy` of a plain object whose `get` trap throws for symbol keys.

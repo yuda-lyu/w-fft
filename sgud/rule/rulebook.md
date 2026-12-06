@@ -4,19 +4,19 @@
 
 ## R-PARAM-01 輸入參數之檢測
 
-**規格(單一來源)**:跨套件規格〈輸入參數之檢測機制〉(主控規格庫 `dspec/輸入參數之檢測機制.md`,2026-10-31 改寫;opt 之 §4 V4 於 2026-11-30 改為丙案).本節只記本套件如何套用,判準以該規格為準,不重抄.適用其中已確定之部分:N2、範圍子型、B1、S3、A1、O1、K3～K6、K9、§5.1(同步數值計算 throw Error)、§6(訊息,不帶值).待確認之 Q1、Q2 與本套件無關(訊息一律不帶值).
+**規格(單一來源)**:跨套件規格〈輸入參數之檢測機制〉(主控規格庫 `dspec/輸入參數之檢測機制.md`,2026-10-31 改寫;opt 之 §4 V4 於 2026-11-30 改為丙案;§3.1 數字字串於 wsemi `isenum` 實作時改為線性並加下溢判定).本節只記本套件如何套用,判準以該規格為準,不重抄.適用其中已確定之部分:N2、範圍子型、B1、S3、A1、O1、K3～K6、K9、V4 丙、V11、§5.1(同步數值計算 throw Error)、§6(訊息,不帶值).待確認之 Q1、Q2 與本套件無關(訊息一律不帶值).
 
-**單一擁有者**:`src/_chkParam.mjs`(本套件內之小型輔助函數,集中於單一檔案;**wsemi 共用檢測函數發布後改用之**,屆時刪除本檔之等價實作並改 import).O1(opt 本身)之判定已改用 wsemi `isPlainObj`(1.9.91 起對外;深層匯入 `wsemi/src/isPlainObj.mjs`,建置時打包進 UMD),本套件不再自寫判型.不得用 wsemi `cdbl`／`cint` 作判定(非數字回 0),不得用 `isnum`／`ispnum`／`isp0num`(收 `'0x10'`、`'Infinity'`,較規格寬).
+**單一擁有者**:`src/_chkParam.mjs`(本套件內之輔助函數,集中於單一檔案).種類之判定用 wsemi 共用檢測函數(依賴 wsemi `^1.9.104`,深層匯入 `wsemi/src/<函數>.mjs`,建置時打包進 UMD):N2 用 `isenum`(範圍子型用其 `use:'positive'`／`'nonnegative'`;轉換為 `Number(v)`,檢測之值即使用之值)、B1 用 `isbol`、opt 本身與各鍵之讀取用 `getOptReader`(`rd`,寬鬆讀取);S3(`type`)僅兩值,列舉判定函數為本檔 `isType`(交 `rd` 之 check).無 wsemi 共用函數者仍為本檔自寫:A1 資料陣列、複數對、矩形矩陣之結構檢測(規格 §7 第 1、2 項之共用資料檢測尚未實作,待辦,見 `sgud/state/state.md`)與最小長度檢查(`chkMinLen`／`chkMinShape`,FFT 特有,見 R-LEN-01).不得用 wsemi `cdbl`／`cint` 作判定(非數字回 0),不得用 `isnum`／`ispnum`／`isp0num`(收 `'0x10'`、`'Infinity'`,較規格寬).2026-12-06(第 951 項)起不再自寫數字正則(舊 `reNumStr`:`\d+\.?\d*` 於長串回溯 O(n²),且下溢字串 `'1e-400'` 靜默當 0)與 opt 判型(舊 `chkOpt`／`readOpt`).
 
 ### 規則
 
-- **R-PARAM-01.1 入口先檢**:全部對外函數於入口、先於任何運算,依參數順序由左至右檢測(資料、`dt`、`hzStart`、`hzEnd`、opt 本身、opt 之鍵);`type`='dft' 與 'pow2' 兩路徑對同一輸入有一致之檢測與錯誤,不交 mathjs／ml-fft 原生處理.`spectrum*`／`filter*` 於資料檢測之後另檢最小長度,見 R-LEN-01.
-- **R-PARAM-01.2 資料陣列(A1,元素 N2)**:`Array.isArray` 且非空;各元素為有限 number 或數字字串(去頭尾空白後須為十進位寫法,可帶正負號、小數點、科學記號;不收 `'0x10'`、`'1,234'`、全形、`'Infinity'`、`'NaN'`);標記字串(`'-'`、`'NP'`、`''`)、`null`、`undefined`、布林、`NaN`、`±Infinity`、BigInt、物件、包裝物件皆無效,不視為 0 或 1(K5);任一元素無效整體 throw,訊息帶索引.類陣列物件與 TypedArray 非陣列(A1),無效.
+- **R-PARAM-01.1 入口先檢**:全部對外函數於入口、先於任何運算,依參數順序由左至右檢測(資料、`dt`、`hzStart`、`hzEnd`);opt 於其後以讀取器讀取,無效者取預設、不拋錯(見 R-PARAM-01.6);`type`='dft' 與 'pow2' 兩路徑對同一輸入有一致之檢測與錯誤,不交 mathjs／ml-fft 原生處理.`spectrum*`／`filter*` 於資料檢測之後另檢最小長度,見 R-LEN-01.
+- **R-PARAM-01.2 資料陣列(A1,元素 N2)**:`Array.isArray` 且非空;各元素為有限 number 或數字字串(去頭尾空白後須為十進位寫法,可帶正負號、小數點、科學記號;不收 `'0x10'`、`'1,234'`、全形、`'Infinity'`、`'NaN'`、下溢字串〔非零而轉換後為 0,如 `'1e-400'`、`'4.9e-325'`;`'0e-400'`、`'5e-324'` 仍有效〕);標記字串(`'-'`、`'NP'`、`''`)、`null`、`undefined`、布林、`NaN`、`±Infinity`、BigInt、物件、包裝物件皆無效,不視為 0 或 1(K5);任一元素無效整體 throw,訊息帶索引.類陣列物件與 TypedArray 非陣列(A1),無效.
 - **R-PARAM-01.3 二維**:`mat` 須為非空**矩形**陣列(各列為陣列且長度等於第 0 列,不補 0、不截斷);訊息帶兩層索引.`ifft1d`／`ifft2d` 之元素為 `[re,im]` 長度 2 之陣列,兩者皆 N2,缺項不補 0.
 - **R-PARAM-01.4 K4 檢測之值即使用之值**:數字字串轉換後才進入運算(轉換結果寫入新陣列,不改寫呼叫端資料);`_fft1d`／`_fft2d` 以下之核心只收已轉換之數字.`filter1d`／`filter2d` 內部之 fft→ifft 以內部核心銜接,不對自產之中間值再檢.
-- **R-PARAM-01.5 純量(N2 範圍子型)**:`dt` 為正數;`hzStart`、`hzEnd` 為非負數;一律排除 `Infinity`;數字字串轉換後才使用.
-- **R-PARAM-01.6 opt**:`undefined`／`null` 視為未給;其他非一般物件(陣列、函數、`Date`、`Map`、類別實例、原始值)throw `invalid opt: must be an object`;一般物件以 wsemi `isPlainObj` 判定,只看原型(`Object.prototype`、`null`,或他 realm 之原生 `Object` 原型),不讀 `Symbol.toStringTag`、不呼叫存取器,判型拋錯(已撤銷之 Proxy、`getPrototypeOf` 陷阱拋錯)為非一般物件(規格 §4 V4、§3.6 O1);故 `arguments` 物件、模組命名空間物件、帶 `Symbol.toStringTag` 之一般物件為一般物件,原型為手造之無原型物件者非;鍵為 `undefined`／`null` 取預設,**給了而無效即 throw,不靜默改用預設**(K3);未宣告之鍵忽略(V7);不改寫呼叫端之 opt(V9);存取器拋錯視為無效(V11).`opt.useOneTurn` 為 B1(只收 true／false,預設 true);`opt.type` 為 S3 列舉('dft'、'pow2',預設 'dft').
-- **R-PARAM-01.7 訊息**:`invalid <名稱>: must be <種類描述>`,英文固定詞彙,不帶輸入值(K9);種類描述:`a valid number`、`a positive number`、`a non-negative number`、`a non-empty array`、`an array of 2 elements`、`an array with the same length as mat[0]`、`a boolean`、`one of 'dft', 'pow2'`、opt 為 `an object`.失敗通道:同步 throw Error(§5.1).
+- **R-PARAM-01.5 純量(N2 範圍子型)**:`dt` 為正數;`hzStart`、`hzEnd` 為非負數;一律排除 `Infinity`;數字字串轉換後才使用;以 wsemi `isenum` 之 `use:'positive'`／`'nonnegative'` 判定(下溢字串無效).
+- **R-PARAM-01.6 opt**(2026-12-06,第 951 項改為規格 §4 V4 丙與 K3):入口以 wsemi `getOptReader('w-fft <函數名>', opt)`(本檔 `getOpt`)取得讀取器 `rd`,再以 `optType(rd)`、`optUseOneTurn(rd)` 讀鍵,**一律不拋錯**.①**opt 本身**:`undefined`／`null` 為未給;須為一般物件(判定同 wsemi `isPlainObj`:只看原型〔`Object.prototype`、`null`,或他 realm 之原生 `Object` 原型〕,不讀 `Symbol.toStringTag`,判型拋錯〔已撤銷之 Proxy、`getPrototypeOf` 陷阱拋錯〕為非一般物件,故 `arguments`、模組命名空間物件、帶 `Symbol.toStringTag` 之一般物件為一般物件);**給了而非一般物件(陣列、函數、`Date`、`Map`、類別實例、原始值)視為未給,各鍵全部取預設,其屬性不被讀取**.②**鍵**:只讀一般物件之**自有屬性**(繼承之鍵不讀),每鍵只讀一次(存取器只呼叫一次,V11);`undefined`／`null` 取預設,**給了而無效(不屬該鍵種類、讀取拋錯)視為未給,取預設**(K3);未宣告之鍵忽略(V7);不改寫呼叫端之 opt(V9).`opt.useOneTurn` 為 B1(`isbol`,只收 true／false,預設 true);`opt.type` 為 S3 列舉('dft'、'pow2',預設 'dft').③**各鍵之寬嚴裁定**(第 951 項,依規格 §11 K3 例外之判準:安全相關、影響下單數量、決定資料口徑或寫入目標):`type` 與 `useOneTurn` 皆為**一般鍵,非 K3 例外**——兩者只在『兩種皆有文件載明之數值定義』間選擇(`type`:n 點 DFT 或補零至 2 冪次之 FFT;`useOneTurn`:週期 `(n-1)*dt` 或 `n*dt`),不涉安全、數量或寫入目標,規格 §4 V4 亦載明本套件無嚴格鍵;故不用 `rd.strict`,給了而無效不拋錯(1.0.34 起拋錯者,現改取預設);待使用者裁示是否改列為例外,見 `sgud/state/state.md` 待辦.④`opt.debug` 恰為 `true` 時,無效之鍵另經 `opt.funLog`(函數,以 `(msg, { fn, reason, key })` 呼叫)或 `console.warn` 輸出固定詞彙警告 `[w-fft <函數名>] invalid opt.<鍵>: must be <種類描述>, using default <預設>`(K9:不含輸入值;同函數同鍵每行程一次);opt 非一般物件時 `debug` 讀不到,不警告;不宣告 `known`(opt 常整份轉傳,V7).
+- **R-PARAM-01.7 訊息**:`invalid <名稱>: must be <種類描述>`,英文固定詞彙,不帶輸入值(K9);種類描述:`a valid number`、`a positive number`、`a non-negative number`、`a non-empty array`、`an array of 2 elements`、`an array with the same length as mat[0]`、`a boolean`、`one of 'dft', 'pow2'`(後二者只用於 `opt.debug` 之警告,opt 與其鍵無效不拋錯,見 R-PARAM-01.6).失敗通道:同步 throw Error(§5.1).
 - **R-PARAM-01.8 JSDoc**:每個參數與 opt 鍵以文字寫明種類名稱與處置(§8 V23),`{型別}` 欄只作說明.
 
 ### 種類對照(函數 × 參數 × 種類)
@@ -24,14 +24,14 @@
 | 函數 | 參數 | 種類 | 無效時 |
 |---|---|---|---|
 | `fft1d` | `arr` | A1 資料陣列(元素 N2) | `invalid arr[i]: must be a valid number`／`invalid arr: must be a non-empty array` |
-| `fft1d` | `opt`、`opt.type` | O1、S3 | `invalid opt: must be an object`／`invalid opt.type: must be one of 'dft', 'pow2'` |
+| `fft1d` | `opt`、`opt.type` | O1、S3 | 不拋錯,取預設(R-PARAM-01.6) |
 | `ifft1d` | `arr` | A1(元素為 `[re,im]` 之 N2 對) | `invalid arr[i]: must be an array of 2 elements`／`invalid arr[i][k]: must be a valid number` |
 | `ifft1d` | `opt`、`opt.type` | 同 `fft1d` | 同上 |
 | `fft2d` | `mat` | A1 之 A1(矩形,元素 N2) | `invalid mat[i][j]: must be a valid number`／`invalid mat[i]: must be an array with the same length as mat[0]`／`invalid mat[0]: must be a non-empty array` |
 | `fft2d` | `opt`、`opt.type` | 同 `fft1d` | 同上 |
 | `ifft2d` | `mat` | A1 之 A1(矩形,元素 `[re,im]` 之 N2 對) | `invalid mat[i][j]: must be an array of 2 elements`／`invalid mat[i][j][k]: must be a valid number` 及上列矩形訊息 |
 | `ifft2d` | `opt`、`opt.type` | 同 `fft1d` | 同上 |
-| `spectrum1d` | `arr`;`dt`;`opt.useOneTurn`;`opt.type` | A1(N2);N2 正數;B1;S3 | 同上;`invalid dt: must be a positive number`;`invalid opt.useOneTurn: must be a boolean` |
+| `spectrum1d` | `arr`;`dt`;`opt.useOneTurn`;`opt.type` | A1(N2);N2 正數;B1;S3 | 同上;`invalid dt: must be a positive number`;`opt.type`／`opt.useOneTurn` 不拋錯,取預設 |
 | `spectrum2d` | `mat`;`dt`;`opt.useOneTurn`;`opt.type` | A1 之 A1(N2);N2 正數;B1;S3 | 同上 |
 | `filter1d` | `arr`;`dt`;`hzStart`、`hzEnd`;`opt.useOneTurn`;`opt.type` | A1(N2);N2 正數;N2 非負數;B1;S3 | 同上;`invalid hzStart: must be a non-negative number`、`invalid hzEnd: must be a non-negative number` |
 | `filter2d` | `mat`;`dt`;`hzStart`、`hzEnd`;`opt.useOneTurn`;`opt.type` | A1 之 A1(N2);N2 正數;N2 非負數;B1;S3 | 同上 |
@@ -39,11 +39,11 @@
 ### 盤點指令與站點全集(可重跑,於套件根;`--untracked` 為使新檔亦被搜尋)
 
 - 站點全集(對外函數,應為 8 行):`git grep --untracked -n -E "^    (fft|ifft|spectrum|filter)[12]d,$" -- src/WFft.mjs`
-- 已套(各入口檢測呼叫,每檔 import 一行加呼叫):`git grep --untracked -c -E "chkArr\(|chkArrCplx\(|chkMat\(|chkMatCplx\(|chkNum\(|chkOpt\(|optType\(|optUseOneTurn\(" -- "src/*.mjs"`;期望 8 個入口檔皆有命中(`fft1d`、`ifft1d`、`fft2d`、`ifft2d`、`spectrum1d`、`spectrum2d`、`filter1d`、`filter2d`).
-- 殘留舊式(應為 0 筆):`git grep --untracked -n -E "get\(opt|ispnum|isp0num|cdbl|toString\.call|function isObj" -- src`
-- 引用 wsemi(應恰 1 筆,為 `_chkParam.mjs` 之 `import isPlainObj from 'wsemi/src/isPlainObj.mjs'`;新增者須先於本帳本登錄):`git grep --untracked -n -E "from 'wsemi" -- src`
+- 已套(各入口檢測呼叫,每檔 import 一行加呼叫):`git grep --untracked -c -E "chkArr\(|chkArrCplx\(|chkMat\(|chkMatCplx\(|chkNum\(|getOpt\(|optType\(|optUseOneTurn\(" -- "src/*.mjs"`;期望 8 個入口檔皆有命中(`fft1d`、`ifft1d`、`fft2d`、`ifft2d`、`spectrum1d`、`spectrum2d`、`filter1d`、`filter2d`).
+- 殘留舊式(應為 0 筆):`git grep --untracked -n -E "get\(opt|ispnum|isp0num|cdbl|toString\.call|function isObj|chkOpt|readOpt|reNumStr" -- src`
+- 引用 wsemi(應恰 3 筆,皆為 `_chkParam.mjs` 之深層匯入 `isenum`、`isbol`、`getOptReader`;新增者須先於本帳本登錄):`git grep --untracked -n -E "from 'wsemi" -- src`
 - 判準:已套＝8 個入口於入口以 `_chkParam.mjs` 宣告種類並以其回傳值運算;刻意不套＝非匯出之內部核心(`_fft1d`、`_fft2d`、`_fft1dDft`、`_fft1dPow2`、`_fft2dDft`、`_fft2dPow2`、`get2n`,只收已檢測轉換之數字)與 `WFft.mjs` 之物件匯出;未套＝無.
-- 範圍外(另案):規格 §4 V4 丙(2026-11-30 裁示)之「opt 給了而非一般物件時,無嚴格鍵者視為未給、不報錯」與「只讀自有屬性」尚未套用:現況仍拒 `invalid opt: must be an object`(`chkOpt`),鍵以 `opt[key]` 讀取(含繼承之鍵);改回時一併改用 wsemi `getOptReader`,屆時改本條與 README.
+- 已處理(2026-12-06,第 951 項):規格 §4 V4 丙(2026-11-30 裁示)之「opt 給了而非一般物件時,無嚴格鍵者視為未給、不報錯」與「只讀自有屬性」,見 R-PARAM-01.6;`chkOpt`／`readOpt` 已刪,改用 `getOptReader`.
 
 ### 已知不處理(本輪範圍外,現況保留)
 
@@ -53,15 +53,16 @@
 
 ### 破壞性變更紀錄
 
+- 2026-12-06(第 951 項,待發布):①opt 本身給了而非一般物件(原 `invalid opt: must be an object`)改為視為未給,各鍵取預設,其屬性不被讀取;②`opt.type` 給了而不在列舉內(原 `invalid opt.type: must be one of 'dft', 'pow2'`)、`opt.useOneTurn` 給了而非布林(原 `invalid opt.useOneTurn: must be a boolean`)、讀取拋錯者,改為取預設('dft'、true),不拋錯;`opt.debug` 為 true 時改輸出固定詞彙警告;③opt 之鍵只讀自有屬性(原 `opt[key]` 讀繼承之鍵),存取器只呼叫一次;④數字字串之下溢(`'1e-400'`、`'4.9e-325'`,非零而轉換後為 0)由有效(靜默當 0)改為無效:資料元素拋 `invalid arr[i]: must be a valid number`,`hzStart`／`hzEnd` 拋 `invalid <名稱>: must be a non-negative number`(`dt` 原即拋);⑤長串數字後接非法字元之字串由 O(n²) 回溯改為線性(4 萬位約 3 秒 → 0 毫秒).有效輸入之數值結果逐位不變(13770 筆對拍).詳 README〈Breaking changes〉.
 - 2026-12-01(第 789 項,待發布):opt 本身之一般物件判定改用 wsemi `isPlainObj`(訊息不變).改為接受(原 `invalid opt: must be an object`):帶 `Symbol.toStringTag` 之一般物件(含其存取器拋錯者)、`arguments` 物件、模組命名空間物件、get 陷阱對 Symbol 鍵拋錯之 Proxy(包裝一般物件者);改為拒收(原接受):原型為手造之無原型物件者(如 `Object.create(Object.create(null))`).連帶:包裝一般物件而每次讀鍵皆拋錯之 Proxy,由 `invalid opt: must be an object` 改報第一個讀取之鍵(`opt.useOneTurn` 或 `opt.type`).不變:他 realm 之一般物件、`Object.create(null)`、陣列、函數、`Date`、`Map`、類別實例、已撤銷之 Proxy.詳 README〈Breaking changes〉.
 - 長度不足之 `spectrum*`／`filter*` 入口拋錯:見 R-LEN-01.
 - 2026-10-31(本規則首次套用):全部對外函數入口檢測,詳 README〈Breaking changes〉:資料元素為 N2、非陣列／空陣列／非矩形／缺項補 0／截斷皆報錯、`dt`／`hzStart`／`hzEnd` 排除 `Infinity` 與 `'0x10'`、opt 非一般物件報錯、`opt.useOneTurn` 非布林報錯(原以真值判定)、`opt.type` 為 `null` 取預設(原報錯)、訊息改為不帶值之新格式(原 `invalid type[abc]`、`dt[x] is not a positive number`).
 
 ### 測試對應
 
-- 測試檔:`test/unit-param.test.mjs`(規格 §8 V24 矩陣之翻譯:數字類 31 種無效輸入 × 8 個函數 × 兩路徑;K4 數字字串輸入之結果與數值相同;資料陣列結構與索引;opt 非物件／`null`／`{}`／各鍵錯種類／`null` 取預設／存取器拋錯／凍結之 opt;opt 只依原型判定〔不讀 `Symbol.toStringTag`、`arguments`、模組命名空間〕、他 realm 與 Proxy、原型非 `Object.prototype`／`null` 即拒、讀鍵皆拋錯之 Proxy 報第一個鍵,各 × 8 個函數;布林矩陣)、`test/pow2.test.mjs` 之 type 無效案(訊息不帶值).
+- 測試檔:`test/unit-param.test.mjs`(規格 §8 V24 矩陣之翻譯:數字類 36 種無效輸入〔含下溢字串〕× 8 個函數 × 兩路徑;K4 數字字串輸入之結果與數值相同;資料陣列結構與索引;`parseN2` 之有效／無效值、`isenum` 之 `use` 範圍、長串數字後接非法字元為線性時間〔上限 500 毫秒,修前約數秒〕;opt:非一般物件 11 種視為未給取預設、非一般物件之自有鍵不被讀、`null`／`{}`／無原型物件、各鍵無效值取預設、存取器拋錯取預設且只呼叫一次、凍結之 opt;opt 只依原型判定〔不讀 `Symbol.toStringTag`、`arguments`、模組命名空間〕、他 realm 與 Proxy、只讀自有屬性〔他 realm 之 `Object.prototype` 被加鍵者不讀〕、原型非 `Object.prototype`／`null` 者視為未給;以上各以『`type:'pow2'` 標記 × 非 2 冪次資料』使鍵之讀取與否可由輸出分辨〔前提以斷言守住〕;`opt.debug` 警告之固定詞彙、reason、不含輸入值〔K9〕;`useOneTurn` 之判別以『true／false 輸出不同』之資料守住;各 × 8 個函數)、`test/pow2.test.mjs` 之 type 無效取預設案(警告不帶值)、`test/unit-minlen.test.mjs` 之順序案(無效 opt 不報錯).
 - 全套:`npm test`;單檔:`node node_modules/mocha/bin/mocha.js --no-parallel test/unit-param.test.mjs --timeout 180000`.
-- 品質:變異測試 44 個變異殺死 42,存活 2 皆為等價變異(見 `sgud/exp/experience.md`);opt 判型(2026-12-01)另 8 個變異全殺(還原舊判定、只看 `typeof`、不檢、只看 toString 標籤、不收他 realm、原型之原型為 null 即收、判型不捕捉例外、舊判定去掉標籤),其中「不收他 realm」只有他 realm 之案抓得到.
+- 品質:變異測試 44 個變異殺死 42,存活 2 皆為等價變異(見 `sgud/exp/experience.md`);opt 判型(2026-12-01)另 8 個變異全殺(還原舊判定、只看 `typeof`、不檢、只看 toString 標籤、不收他 realm、原型之原型為 null 即收、判型不捕捉例外、舊判定去掉標籤),其中「不收他 realm」只有他 realm 之案抓得到.2026-12-06(第 951 項):機械變異檢查(基準為 `HEAD` 之 `src/`)17 個變異全殺、存活 0;改前版跑新測試 354 案紅(下溢與長串耗時 67、非一般物件 opt 124、無效 type 80、無效 useOneTurn 68、debug 警告 12、其餘 3),改後全綠;原始碼層另 3 個變異(預設 type 改 pow2、預設 useOneTurn 改 false、數字字串不轉換)於 L3 對拍語料各得 1738～4481 筆差異.
 
 ## R-LEN-01 輸入長度不足以產生有意義之頻譜或濾波結果時,入口即拋錯
 

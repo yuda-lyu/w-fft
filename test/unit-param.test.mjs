@@ -3,6 +3,7 @@
 import assert from 'assert'
 import vm from 'vm'
 import wf from '../src/WFft.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import { parseN2 } from '../src/_chkParam.mjs'
 import expectInvalid from './tools/expectInvalid.mjs'
 
@@ -11,7 +12,8 @@ import expectInvalid from './tools/expectInvalid.mjs'
 //  N2有效數字(§3.2): 有限number與數字字串(§3.1)轉換後才使用(K4); 標記字串('-','NP','')、null、布林、NaN、Infinity、BigInt等皆無效(K5,K6), 不視為0
 //  A1資料陣列(§3.6): 非陣列/空陣列/任一元素無效即throw, 訊息帶索引
 //  B1布林(§3.3): 只收true/false
-//  S3列舉字串、opt(§4): undefined與null取預設, 給了而無效即throw, 不得靜默改用預設(K3)
+//  S3列舉字串、opt(§4): undefined與null取預設; opt本身給了而非一般物件(V4丙)、各鍵給了而無效(K3)皆視為未給, 取預設, 不throw
+//    本套件之鍵(type,useOneTurn)為一般鍵, 無K3例外之嚴格鍵(rd.strict): 判準見sgud/rule/rulebook.md R-PARAM-01.6; 只讀自有屬性, 每鍵只讀一次(V11); opt.debug為true時輸出固定詞彙之警告(K9)
 //  失敗通道(§5.1): 同步數值計算throw Error; 訊息(§6): `invalid <名稱>: must be <種類描述>`, 不回顯輸入值(K9)
 
 
@@ -41,6 +43,11 @@ let badNums = [
     ['thousands string 1,234', '1,234'],
     ['fullwidth string', '１２３'],
     ['overflow string 1e999', '1e999'],
+    ['underflow string 1e-400', '1e-400'],
+    ['underflow string 4.9e-325', '4.9e-325'],
+    ['underflow string -1e-400', '-1e-400'],
+    ['padded underflow string', ' 1e-400 '],
+    ['underflow string 0.000001e-324', '0.000001e-324'],
     ['dangling exponent 1e', '1e'],
     ['double sign --1', '--1'],
     ['inner space 1 2', '1 2'],
@@ -109,6 +116,8 @@ describe(`parseN2`, function() {
     let goods = [
         ['1', 1], [' 2 ', 2], ['1e-5', 1e-5], ['.5', 0.5], ['1.', 1], ['+3', 3], ['-0.25', -0.25], ['0', 0], ['1E3', 1000], ['\t7\n', 7],
         [0, 0], [-1.5, -1.5], [1e300, 1e300],
+        //未下溢之極小值與尾數全為0者(轉換後為0但非下溢)仍有效
+        ['5e-324', 5e-324], ['1e-323', 1e-323], ['0e-400', 0], ['0.000', 0], ['0.0e5', 0],
     ]
     for (let [input, expected] of goods) {
         it(`should accept ${JSON.stringify(input)} as ${expected}`, async function() {
@@ -123,6 +132,44 @@ describe(`parseN2`, function() {
             assert.strict.deepStrictEqual(false, parseN2(v).ok)
         })
     }
+
+    it(`should apply the isenum range to the use option: positive and nonnegative`, async function() {
+        //spec §3.2 N2範圍子型(§7.1 isenum之use): positive為大於0, nonnegative為大於等於0; 數字字串轉換後才判定
+        assert.strict.deepStrictEqual({ ok: true, v: 0.5 }, parseN2(' 5e-1 ', { use: 'positive' }))
+        assert.strict.deepStrictEqual(false, parseN2(0, { use: 'positive' }).ok)
+        assert.strict.deepStrictEqual(false, parseN2('0', { use: 'positive' }).ok)
+        assert.strict.deepStrictEqual(false, parseN2(-1, { use: 'positive' }).ok)
+        assert.strict.deepStrictEqual({ ok: true, v: 0 }, parseN2('0', { use: 'nonnegative' }))
+        assert.strict.deepStrictEqual(false, parseN2('-1e-5', { use: 'nonnegative' }).ok)
+        //下溢字串轉換後為0, 非負數亦不收(舊版以0收下)
+        assert.strict.deepStrictEqual(false, parseN2('1e-400', { use: 'nonnegative' }).ok)
+        //-0與'-0'之邊界(與舊式 > 0、>= 0 相同): positive拒(-0不大於0), nonnegative收(-0大於等於0)且取值保留-0
+        assert.strict.deepStrictEqual(false, parseN2(-0, { use: 'positive' }).ok)
+        assert.strict.deepStrictEqual(false, parseN2('-0', { use: 'positive' }).ok)
+        assert.strict.deepStrictEqual({ ok: true, v: -0 }, parseN2(-0, { use: 'nonnegative' }))
+        assert.strict.deepStrictEqual({ ok: true, v: -0 }, parseN2('-0', { use: 'nonnegative' }))
+    })
+
+    it(`should reject a long digit string followed by an invalid character in linear time`, async function() {
+        //spec §3.1: 原式\d+\.?\d*於長串數字後接非法字元時為O(n^2)回溯(4萬位約數秒), 須為線性; 以上限守住(線性約0ms, 遠低於上限)
+        let t0 = process.hrtime.bigint()
+        for (let tail of ['x', '.1x']) {
+            assert.strict.deepStrictEqual(false, parseN2('1'.repeat(40000) + tail).ok)
+        }
+        let ms = Number(process.hrtime.bigint() - t0) / 1e6
+        assert.strict.ok(ms < 500, `long digit strings must be rejected in linear time (took ${ms} ms)`)
+    })
+
+    it(`should throw invalid at the entries in linear time for a long digit string followed by an invalid character`, async function() {
+        //spec §3.1,§6: 資料元素、dt、hzStart之入口檢測同為線性, 訊息不帶值
+        let s = '1'.repeat(40000) + 'x'
+        let t0 = process.hrtime.bigint()
+        expectInvalid(() => wf.fft1d([1, s, 3, 4]), 'invalid arr[1]: must be a valid number')
+        expectInvalid(() => wf.spectrum1d(numVals, s), 'invalid dt: must be a positive number')
+        expectInvalid(() => wf.filter1d(numVals, 1, s, 1), 'invalid hzStart: must be a non-negative number')
+        let ms = Number(process.hrtime.bigint() - t0) / 1e6
+        assert.strict.ok(ms < 500, `long digit strings must be rejected in linear time (took ${ms} ms)`)
+    })
 
 })
 
@@ -398,55 +445,118 @@ describe(`opt`, function() {
         ['class instance', new (class A {})()],
     ]
 
+    //判別用資料(長度非2冪次): type='dft'輸出n點, 'pow2'補零至2冪次, 兩者輸出必不同, 故opt之type有無被讀取可由結果分辨; 各函數之尺寸皆滿足最小長度(R-LEN-01)
+    let mkOdd = (m, n) => Array.from({ length: m }, (_, i) => Array.from({ length: n }, (__, j) => i * n + j + 0.5 * ((i + j) % 3)))
+    let oddBuilds = {
+        '1d': () => numVals.slice(0, 6),
+        '1dc': () => [[1, 2], [3, 4.5], [0.5, -0.25], [7, 8], [9, 10], [-2, 0.75]],
+        '2d': () => mkOdd(3, 5),
+        '2dq': () => mkOdd(5, 6),
+        '2dc': () => mkOdd(3, 5).map((row) => row.map((v, j) => [v, j - 2])),
+    }
+    let mark = (en) => {
+        let d = oddBuilds[en.shape]()
+        let rDft = en.call(d, { type: 'dft' })
+        let rPow2 = en.call(d, { type: 'pow2' })
+        //前提: 兩種type之輸出不同, 否則以結果無法分辨opt之type是否被讀取
+        assert.strict.ok(JSON.stringify(rDft) !== JSON.stringify(rPow2), 'discriminating data: dft and pow2 outputs must differ')
+        return { d, rDft, rPow2 }
+    }
+
     for (let en of entries) {
 
-        let sh = shapes[en.shape]
-        let d = sh.build(numVals)
-
         for (let [label, v] of nonObjects) {
-            it(`should throw invalid opt for ${label} when ${en.name}`, async function() {
-                //spec §4 V4: undefined與null視為未給, 其他非一般物件無效
-                expectInvalid(() => en.call(d, v), 'invalid opt: must be an object')
+            it(`should treat ${label} as not given and use the defaults when ${en.name}`, async function() {
+                //spec §4 V4丙: opt給了而非一般物件, 無嚴格鍵者視為未給, 全部取預設, 不報錯
+                let m = mark(en)
+                assert.strict.deepStrictEqual(en.call(m.d, v), m.rDft)
             })
         }
 
         it(`should use defaults for undefined, null, {} and null-prototype object when ${en.name}`, async function() {
             //spec §4 V4,V5: undefined與null取預設
-            let r0 = en.call(d)
-            assert.strict.deepStrictEqual(r0, en.call(d, undefined))
-            assert.strict.deepStrictEqual(r0, en.call(d, null))
-            assert.strict.deepStrictEqual(r0, en.call(d, {}))
-            assert.strict.deepStrictEqual(r0, en.call(d, Object.create(null)))
+            let m = mark(en)
+            assert.strict.deepStrictEqual(en.call(m.d), m.rDft)
+            assert.strict.deepStrictEqual(en.call(m.d, undefined), m.rDft)
+            assert.strict.deepStrictEqual(en.call(m.d, null), m.rDft)
+            assert.strict.deepStrictEqual(en.call(m.d, {}), m.rDft)
+            assert.strict.deepStrictEqual(en.call(m.d, Object.create(null)), m.rDft)
         })
 
-        it(`should judge opt only by its prototype, not by Symbol.toStringTag, when ${en.name}`, async function() {
-            //spec §4 V4: opt須為一般物件(原型為Object.prototype或null; 不讀Symbol.toStringTag); §3.6 O1
-            let r0 = en.call(d)
+        it(`should read no key of a non-plain opt even when it has own keys when ${en.name}`, async function() {
+            //spec §4 V4丙: opt給了而非一般物件時各鍵視為未給(不讀其屬性), 取預設
+            let m = mark(en)
+            let withKeys = (o) => Object.assign(o, { type: 'pow2', useOneTurn: false })
+            let cases = [
+                ['class instance', withKeys(new (class A {})())],
+                ['array', withKeys([])],
+                ['function', withKeys(() => 1)],
+                ['Date', withKeys(new Date(0))],
+                ['Map', withKeys(new Map())],
+                ['object whose prototype is a hand-made prototype-less object', withKeys(Object.create(Object.create(null)))],
+            ]
+            for (let [label, o] of cases) {
+                assert.strict.deepStrictEqual(en.call(m.d, o), m.rDft, label)
+            }
 
-            //偽稱他種類之標籤: 原型為Object.prototype, 仍為一般物件
-            assert.strict.deepStrictEqual(r0, en.call(d, { [Symbol.toStringTag]: 'Array' }))
+            //存取器亦不被呼叫(讀了再丟棄亦不可): 非一般物件之opt各鍵(含debug與funLog)皆不讀取
+            let nGet = 0
+            let withGetters = (o) => {
+                for (let k of ['type', 'useOneTurn', 'debug', 'funLog']) {
+                    Object.defineProperty(o, k, {
+                        get() {
+                            nGet++
+                            throw new Error('internal boom')
+                        },
+                        enumerable: true,
+                        configurable: true,
+                    })
+                }
+                return o
+            }
+            for (let [label, o] of [['class instance', new (class A {})()], ['array', []], ['function', () => 1]]) {
+                assert.strict.deepStrictEqual(en.call(m.d, withGetters(o)), m.rDft, label)
+            }
+            assert.strict.deepStrictEqual(nGet, 0, 'no accessor of a non-plain opt may be called')
+        })
+
+        it(`should read opt.type of a plain object and give a different result for each enum value when ${en.name}`, async function() {
+            //spec §3.4 S3: 列舉值'dft'與'pow2'皆為有效輸入, 且其結果不同(opt之鍵確實被讀取)
+            let m = mark(en)
+            assert.strict.deepStrictEqual(en.call(m.d, { type: 'dft' }), m.rDft)
+            assert.strict.deepStrictEqual(en.call(m.d, { type: 'pow2' }), m.rPow2)
+        })
+
+        it(`should judge opt only by its prototype, not by Symbol.toStringTag, and still read its keys when ${en.name}`, async function() {
+            //spec §4 V4: opt須為一般物件(原型為Object.prototype或null; 不讀Symbol.toStringTag); §3.6 O1
+            let m = mark(en)
+
+            //偽稱他種類之標籤: 原型為Object.prototype, 仍為一般物件, 其鍵照常讀取
+            assert.strict.deepStrictEqual(en.call(m.d, { type: 'pow2', [Symbol.toStringTag]: 'Array' }), m.rPow2)
 
             //標籤之存取器不被呼叫(判型不讀Symbol.toStringTag)
             let nTag = 0
             let optTagGetter = {
+                type: 'pow2',
                 get [Symbol.toStringTag]() {
                     nTag++
                     return 'Object'
                 },
             }
-            assert.strict.deepStrictEqual(r0, en.call(d, optTagGetter))
+            assert.strict.deepStrictEqual(en.call(m.d, optTagGetter), m.rPow2)
             assert.strict.ok(nTag === 0, 'Symbol.toStringTag of opt must not be read')
 
             //標籤之存取器拋錯亦不影響(不讀即不拋)
             let optTagThrow = {
+                type: 'pow2',
                 get [Symbol.toStringTag]() {
                     throw new Error('internal boom')
                 },
             }
-            assert.strict.deepStrictEqual(r0, en.call(d, optTagThrow))
+            assert.strict.deepStrictEqual(en.call(m.d, optTagThrow), m.rPow2)
 
-            //包裝一般物件之Proxy, 其get陷阱對Symbol鍵拋錯: 判型只依getPrototypeOf, 字串鍵照常讀取
-            let optProxyTag = new Proxy({}, {
+            //包裝一般物件之Proxy, 其get陷阱對Symbol鍵拋錯: 判型只依getPrototypeOf, 鍵只讀自有屬性描述子
+            let optProxyTag = new Proxy({ type: 'pow2' }, {
                 get(t, k, rcv) {
                     if (typeof k === 'symbol') {
                         throw new Error('internal boom')
@@ -454,59 +564,93 @@ describe(`opt`, function() {
                     return Reflect.get(t, k, rcv)
                 },
             })
-            assert.strict.deepStrictEqual(r0, en.call(d, optProxyTag))
+            assert.strict.deepStrictEqual(en.call(m.d, optProxyTag), m.rPow2)
 
             //arguments物件之原型為Object.prototype, 為一般物件
             let optArgs = (function() {
                 return arguments
             })()
-            assert.strict.deepStrictEqual(r0, en.call(d, optArgs))
+            optArgs.type = 'pow2'
+            assert.strict.deepStrictEqual(en.call(m.d, optArgs), m.rPow2)
 
-            //模組命名空間物件之原型為null, 為一般物件
-            let optNs = await import('./tools/expectInvalid.mjs')
-            assert.strict.deepStrictEqual(r0, en.call(d, optNs))
+            //模組命名空間物件之原型為null, 為一般物件(以data URL模組取得自有鍵type)
+            let optNs = await import('data:text/javascript,export const type = "pow2"')
+            assert.strict.deepStrictEqual(en.call(m.d, optNs), m.rPow2)
         })
 
-        it(`should accept plain objects of another realm and plain Proxies as opt when ${en.name}`, async function() {
-            //spec §4 V4: 他realm(vm新context)之一般物件亦為一般物件, 其鍵照常讀取
-            let r0 = en.call(d)
-            assert.strict.deepStrictEqual(r0, en.call(d, vm.runInNewContext('({})')))
-            assert.strict.deepStrictEqual(r0, en.call(d, vm.runInNewContext('Object.create(null)')))
-            assert.strict.deepStrictEqual(en.call(d, { type: 'pow2' }), en.call(d, vm.runInNewContext(`({ type: 'pow2' })`)))
-            assert.strict.deepStrictEqual(r0, en.call(d, new Proxy({}, {})))
+        it(`should accept plain objects of another realm and plain Proxies as opt, and ignore inherited keys, when ${en.name}`, async function() {
+            //spec §4 V4: 他realm(vm新context)之一般物件亦為一般物件, 其鍵照常讀取; 只讀自有屬性(繼承之鍵不讀)
+            let m = mark(en)
+            assert.strict.deepStrictEqual(en.call(m.d, vm.runInNewContext(`({ type: 'pow2' })`)), m.rPow2)
+            assert.strict.deepStrictEqual(en.call(m.d, vm.runInNewContext('Object.create(null)')), m.rDft)
+            assert.strict.deepStrictEqual(en.call(m.d, new Proxy({ type: 'pow2' }, {})), m.rPow2)
+            //他realm之Object.prototype帶有type: 一般物件繼承而來之鍵不被讀
+            assert.strict.deepStrictEqual(en.call(m.d, vm.runInNewContext(`Object.prototype.type = 'pow2'; ({})`)), m.rDft)
         })
 
-        it(`should throw invalid opt for objects whose prototype is neither Object.prototype nor null when ${en.name}`, async function() {
-            //spec §4 V4,§3.6 O1: 原型非Object.prototype或null者非一般物件; 判型即拋錯(已撤銷之Proxy、getPrototypeOf陷阱拋錯)亦無效
+        it(`should treat objects whose prototype is neither Object.prototype nor null, and unreadable ones, as not given when ${en.name}`, async function() {
+            //spec §4 V4,§3.6 O1: 原型非Object.prototype或null者非一般物件; 判型即拋錯(已撤銷之Proxy、getPrototypeOf陷阱拋錯)亦然; 皆視為未給, 其鍵不被讀
+            let m = mark(en)
+            let withType = (o) => Object.assign(o, { type: 'pow2' })
+
             //原型為手造之無原型物件(非他realm之原生Object原型)
-            expectInvalid(() => en.call(d, Object.create(Object.create(null))), 'invalid opt: must be an object')
+            assert.strict.deepStrictEqual(en.call(m.d, withType(Object.create(Object.create(null)))), m.rDft)
             let protoFake = Object.create(null)
             protoFake.constructor = function Foo() {}
-            expectInvalid(() => en.call(d, Object.create(protoFake)), 'invalid opt: must be an object')
+            assert.strict.deepStrictEqual(en.call(m.d, withType(Object.create(protoFake))), m.rDft)
             //原型為類別實例
-            expectInvalid(() => en.call(d, Object.create(new (class A {})())), 'invalid opt: must be an object')
+            assert.strict.deepStrictEqual(en.call(m.d, withType(Object.create(new (class A {})()))), m.rDft)
             //已撤銷之Proxy
-            let pr = Proxy.revocable({}, {})
+            let pr = Proxy.revocable({ type: 'pow2' }, {})
             pr.revoke()
-            expectInvalid(() => en.call(d, pr.proxy), 'invalid opt: must be an object')
+            assert.strict.deepStrictEqual(en.call(m.d, pr.proxy), m.rDft)
             //getPrototypeOf陷阱拋錯
-            let optProtoThrow = new Proxy({}, {
+            let optProtoThrow = new Proxy({ type: 'pow2' }, {
                 getPrototypeOf() {
                     throw new Error('internal boom')
                 },
             })
-            expectInvalid(() => en.call(d, optProtoThrow), 'invalid opt: must be an object')
+            assert.strict.deepStrictEqual(en.call(m.d, optProtoThrow), m.rDft)
         })
 
-        it(`should report the first key read when every key read of a plain-object Proxy throws, when ${en.name}`, async function() {
-            //spec §4 V4,V11: opt判型只依原型(為一般物件), 其後鍵之讀取拋錯即該鍵無效; 讀鍵順序為useOneTurn(有者)再type
-            let optAllThrow = new Proxy({}, {
+        it(`should use the defaults when reading a key throws, and read each key only once, when ${en.name}`, async function() {
+            //spec §4 V4,V11: 每個鍵只讀一次; 讀取拋錯(存取器、陷阱)之鍵視為未給, 取預設, 不報錯
+            let m = mark(en)
+
+            //存取器拋錯
+            let optGetThrow = {
+                get type() {
+                    throw new Error('internal boom')
+                },
+            }
+            assert.strict.deepStrictEqual(en.call(m.d, optGetThrow), m.rDft)
+
+            //getOwnPropertyDescriptor陷阱拋錯之Proxy: 各鍵讀取拋錯, 全部取預設
+            let optAllThrow = new Proxy({ type: 'pow2', useOneTurn: false }, {
+                getOwnPropertyDescriptor() {
+                    throw new Error('internal boom')
+                },
+            })
+            assert.strict.deepStrictEqual(en.call(m.d, optAllThrow), m.rDft)
+
+            //get陷阱拋錯者不影響(鍵不經get陷阱讀取)
+            let optGetTrapThrow = new Proxy({ type: 'pow2' }, {
                 get() {
                     throw new Error('internal boom')
                 },
             })
-            let msg = en.hasOneTurn ? 'invalid opt.useOneTurn: must be a boolean' : `invalid opt.type: must be one of 'dft', 'pow2'`
-            expectInvalid(() => en.call(d, optAllThrow), msg)
+            assert.strict.deepStrictEqual(en.call(m.d, optGetTrapThrow), m.rPow2)
+
+            //存取器只被呼叫一次
+            let n = 0
+            let optOnce = {
+                get type() {
+                    n++
+                    return 'pow2'
+                },
+            }
+            assert.strict.deepStrictEqual(en.call(m.d, optOnce), m.rPow2)
+            assert.strict.deepStrictEqual(n, 1)
         })
 
         let badTypes = [
@@ -519,48 +663,85 @@ describe(`opt`, function() {
             ['object', {}],
             ['String object', new String('dft')],
             ['Symbol', Symbol('t')],
+            ['inherited name toString', 'toString'],
         ]
         for (let [label, v] of badTypes) {
-            it(`should throw invalid opt.type for ${label} when ${en.name}`, async function() {
-                //spec §2 K3,§3.4 S3: 給了而不在列舉內即無效, 不靜默改用預設
-                expectInvalid(() => en.call(d, { type: v }), `invalid opt.type: must be one of 'dft', 'pow2'`)
+            it(`should use the default dft for opt.type ${label} when ${en.name}`, async function() {
+                //spec §2 K3,§3.4 S3: 給了而不在列舉內視為未給, 改用預設'dft'(type為一般鍵, 非K3例外之嚴格鍵), 不報錯
+                let m = mark(en)
+                assert.strict.deepStrictEqual(en.call(m.d, { type: v }), m.rDft)
             })
         }
 
         it(`should treat opt.type null and undefined as the default when ${en.name}`, async function() {
             //spec §4 V5: 鍵為undefined或null取預設
-            let r0 = en.call(d, { type: 'dft' })
-            assert.strict.deepStrictEqual(r0, en.call(d, { type: null }))
-            assert.strict.deepStrictEqual(r0, en.call(d, { type: undefined }))
-        })
-
-        it(`should work for both enum values of opt.type when ${en.name}`, async function() {
-            //spec §3.4 S3: 列舉值'dft'與'pow2'皆為有效輸入
-            assert.strict.ok(en.call(d, { type: 'dft' }))
-            assert.strict.ok(en.call(d, { type: 'pow2' }))
-        })
-
-        it(`should throw invalid opt.type when reading opt.type throws, when ${en.name}`, async function() {
-            //spec §4 V11: 讀取拋錯(存取器)即無效, 訊息不洩漏內部錯誤
-            let opt = {
-                get type() {
-                    throw new Error('internal boom')
-                },
-            }
-            expectInvalid(() => en.call(d, opt), `invalid opt.type: must be one of 'dft', 'pow2'`)
+            let m = mark(en)
+            assert.strict.deepStrictEqual(en.call(m.d, { type: null }), m.rDft)
+            assert.strict.deepStrictEqual(en.call(m.d, { type: undefined }), m.rDft)
         })
 
         it(`should neither modify opt nor fail on a frozen opt when ${en.name}`, async function() {
             //spec §4 V9: 不改寫呼叫端之opt
+            let m = mark(en)
             let opt = Object.freeze({ type: 'pow2' })
-            en.call(d, opt)
+            assert.strict.deepStrictEqual(en.call(m.d, opt), m.rPow2)
             assert.strict.deepStrictEqual({ type: 'pow2' }, opt)
         })
 
         it(`should ignore undeclared opt keys when ${en.name}`, async function() {
             //spec §4 V7: 未宣告之鍵忽略(opt常整份轉傳)
-            let r0 = en.call(d)
-            assert.strict.deepStrictEqual(r0, en.call(d, { foo: 'bar' }))
+            let m = mark(en)
+            assert.strict.deepStrictEqual(en.call(m.d, { foo: 'bar' }), m.rDft)
+        })
+
+        it(`should output fixed-text warnings only when opt.debug is true when ${en.name}`, async function() {
+            //spec §2 K3(opt.debug)與K9: debug須恰為true才警告; 警告為固定詞彙, 只含函數名、鍵名、種類描述與預設, 不含輸入值
+            getOptReader.resetWarned()
+            let m = mark(en)
+            let msgs = []
+            let funLog = (msg, info) => {
+                msgs.push([msg, info])
+            }
+            let tag = `w-fft ${en.name}`
+
+            //debug未給、非布林: 不警告
+            assert.strict.deepStrictEqual(en.call(m.d, { type: 'SECRET-abc', funLog }), m.rDft)
+            assert.strict.deepStrictEqual(en.call(m.d, { type: 'SECRET-abc', funLog, debug: 'true' }), m.rDft)
+            assert.strict.deepStrictEqual(en.call(m.d, { type: 'SECRET-abc', funLog, debug: 1 }), m.rDft)
+            assert.strict.deepStrictEqual(msgs, [])
+
+            //debug為true: 警告一則(給了而無效, 改用預設)
+            assert.strict.deepStrictEqual(en.call(m.d, { type: 'SECRET-abc', funLog, debug: true }), m.rDft)
+            assert.strict.deepStrictEqual(msgs, [[`[${tag}] invalid opt.type: must be one of 'dft', 'pow2', using default 'dft'`, { fn: tag, reason: 'invalid', key: 'type' }]])
+            assert.strict.ok(!msgs[0][0].includes('SECRET'), 'warning must not echo the input value')
+
+            //讀取拋錯: reason為unreadable
+            getOptReader.resetWarned()
+            msgs.length = 0
+            let optGetThrow = {
+                debug: true,
+                funLog,
+                get type() {
+                    throw new Error('SECRET-boom')
+                },
+            }
+            assert.strict.deepStrictEqual(en.call(m.d, optGetThrow), m.rDft)
+            assert.strict.deepStrictEqual(msgs, [[`[${tag}] invalid opt.type: must be one of 'dft', 'pow2', using default 'dft'`, { fn: tag, reason: 'unreadable', key: 'type' }]])
+            assert.strict.ok(!msgs[0][0].includes('SECRET'))
+
+            //有效值、未給、null: 不警告
+            getOptReader.resetWarned()
+            msgs.length = 0
+            en.call(m.d, { type: 'pow2', funLog, debug: true })
+            en.call(m.d, { funLog, debug: true })
+            en.call(m.d, { type: null, funLog, debug: true })
+            assert.strict.deepStrictEqual(msgs, [])
+
+            //opt非一般物件: debug與funLog皆不被讀(其鍵視為未給), 不警告
+            getOptReader.resetWarned()
+            let optInst = Object.assign(new (class A {})(), { type: 'SECRET-abc', funLog, debug: true })
+            assert.strict.deepStrictEqual(en.call(m.d, optInst), m.rDft)
+            assert.strict.deepStrictEqual(msgs, [])
         })
 
     }
@@ -581,7 +762,30 @@ describe(`opt.useOneTurn`, function() {
 
     let ens = entries.filter((v) => v.hasOneTurn)
 
-    //spec §3.3 B1: 只收true/false; 給了而無效即throw(舊版以真值判定, 'n'等同true)
+    //判別用呼叫: 此組資料與帶通下useOneTurn為true與false之結果不同(週期(n-1)*dt與n*dt), 故opt之useOneTurn有無被讀取可由結果分辨
+    let arr8 = [1, 2, 3, 4, 5, 6, 7, 8]
+    let mat44 = [
+        [0, 1, 2, 3],
+        [1, 2, 3, 4],
+        [2, 3, 4, 5],
+        [3, 4, 5, 6],
+    ]
+    let ots = {
+        spectrum1d: (opt) => wf.spectrum1d(arr8, 1, opt),
+        spectrum2d: (opt) => wf.spectrum2d(mat44, 1, opt),
+        filter1d: (opt) => wf.filter1d(arr8, 1, 0, 0.27, opt),
+        filter2d: (opt) => wf.filter2d(mat44, 1, 0, 0.3, opt),
+    }
+    let markOt = (name) => {
+        let f = ots[name]
+        let rTrue = f({ useOneTurn: true })
+        let rFalse = f({ useOneTurn: false })
+        //前提: true與false之輸出不同, 否則以結果無法分辨opt之useOneTurn是否被讀取
+        assert.strict.ok(JSON.stringify(rTrue) !== JSON.stringify(rFalse), 'discriminating data: useOneTurn true and false outputs must differ')
+        return { f, rTrue, rFalse }
+    }
+
+    //spec §3.3 B1: 只收true/false; 給了而無效視為未給, 改用預設true(K3; useOneTurn為一般鍵, 非K3例外之嚴格鍵; 舊版以真值判定, 'n'等同true, 1.0.34起拋錯, 本版起取預設)
     let badBools = [
         ['string true', 'true'],
         ['string false', 'false'],
@@ -597,7 +801,7 @@ describe(`opt.useOneTurn`, function() {
         ['empty array', []],
         ['object', {}],
         ['BigInt', 10n],
-        ['Boolean object', new Boolean(true)],
+        ['Boolean object', new Boolean(false)],
         ['Symbol', Symbol('b')],
         ['function', () => true],
     ]
@@ -607,24 +811,73 @@ describe(`opt.useOneTurn`, function() {
         let d = shapes[en.shape].build(numVals)
 
         for (let [label, v] of badBools) {
-            it(`should throw invalid opt.useOneTurn for ${label} when ${en.name} in both dft and pow2`, async function() {
+            it(`should use the default true for opt.useOneTurn ${label} when ${en.name} in both dft and pow2`, async function() {
+                let m = markOt(en.name)
                 for (let type of types) {
-                    expectInvalid(() => en.call(d, { type, useOneTurn: v }), 'invalid opt.useOneTurn: must be a boolean')
+                    let rDef = en.call(d, { type })
+                    assert.strict.deepStrictEqual(en.call(d, { type, useOneTurn: v }), rDef)
+                    assert.strict.deepStrictEqual(en.call(d, { type, useOneTurn: true }), rDef)
                 }
+                assert.strict.deepStrictEqual(m.f({ useOneTurn: v }), m.rTrue)
             })
         }
 
         it(`should treat opt.useOneTurn null and undefined as the default true when ${en.name}`, async function() {
             //spec §4 V5: 鍵為undefined或null取預設(true)
-            let r0 = en.call(d, { useOneTurn: true })
-            assert.strict.deepStrictEqual(r0, en.call(d))
-            assert.strict.deepStrictEqual(r0, en.call(d, { useOneTurn: null }))
-            assert.strict.deepStrictEqual(r0, en.call(d, { useOneTurn: undefined }))
+            let m = markOt(en.name)
+            assert.strict.deepStrictEqual(m.f(), m.rTrue)
+            assert.strict.deepStrictEqual(m.f({ useOneTurn: null }), m.rTrue)
+            assert.strict.deepStrictEqual(m.f({ useOneTurn: undefined }), m.rTrue)
         })
 
-        it(`should accept true and false for opt.useOneTurn when ${en.name}`, async function() {
-            assert.strict.ok(en.call(d, { useOneTurn: true }))
-            assert.strict.ok(en.call(d, { useOneTurn: false }))
+        it(`should accept true and false for opt.useOneTurn and give different results when ${en.name}`, async function() {
+            let m = markOt(en.name)
+            assert.strict.deepStrictEqual(m.f({ useOneTurn: true }), m.rTrue)
+            assert.strict.deepStrictEqual(m.f({ useOneTurn: false }), m.rFalse)
+        })
+
+        it(`should read no useOneTurn from a non-plain opt, and use the default when reading throws, when ${en.name}`, async function() {
+            //spec §4 V4丙,V11: 非一般物件之opt各鍵視為未給; 讀取拋錯之鍵視為未給, 取預設; 每鍵只讀一次
+            let m = markOt(en.name)
+            assert.strict.deepStrictEqual(m.f(Object.assign(new (class A {})(), { useOneTurn: false })), m.rTrue)
+            assert.strict.deepStrictEqual(m.f(Object.assign([], { useOneTurn: false })), m.rTrue)
+            assert.strict.deepStrictEqual(m.f(vm.runInNewContext(`({ useOneTurn: false })`)), m.rFalse)
+            assert.strict.deepStrictEqual(m.f(vm.runInNewContext(`Object.prototype.useOneTurn = false; ({})`)), m.rTrue)
+            assert.strict.deepStrictEqual(m.f({
+                get useOneTurn() {
+                    throw new Error('internal boom')
+                },
+            }), m.rTrue)
+            let n = 0
+            let optOnce = {
+                get useOneTurn() {
+                    n++
+                    return false
+                },
+            }
+            assert.strict.deepStrictEqual(m.f(optOnce), m.rFalse)
+            assert.strict.deepStrictEqual(n, 1)
+        })
+
+        it(`should output a fixed-text warning for an invalid opt.useOneTurn only when opt.debug is true when ${en.name}`, async function() {
+            //spec §2 K3(opt.debug)與K9: 警告為固定詞彙, 不含輸入值
+            getOptReader.resetWarned()
+            let m = markOt(en.name)
+            let msgs = []
+            let funLog = (msg, info) => {
+                msgs.push([msg, info])
+            }
+            let tag = `w-fft ${en.name}`
+            assert.strict.deepStrictEqual(m.f({ useOneTurn: 'SECRET-n', funLog }), m.rTrue)
+            assert.strict.deepStrictEqual(msgs, [])
+            assert.strict.deepStrictEqual(m.f({ useOneTurn: 'SECRET-n', funLog, debug: true }), m.rTrue)
+            assert.strict.deepStrictEqual(msgs, [[`[${tag}] invalid opt.useOneTurn: must be a boolean, using default true`, { fn: tag, reason: 'invalid', key: 'useOneTurn' }]])
+            assert.strict.ok(!msgs[0][0].includes('SECRET'), 'warning must not echo the input value')
+            getOptReader.resetWarned()
+            msgs.length = 0
+            m.f({ useOneTurn: false, funLog, debug: true })
+            m.f({ useOneTurn: null, funLog, debug: true })
+            assert.strict.deepStrictEqual(msgs, [])
         })
 
     }

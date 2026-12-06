@@ -1,30 +1,23 @@
 //輸入參數之檢測(本套件內之小型輔助函數, 集中於本檔; 規格為跨套件之[輸入參數之檢測機制])
 //種類: N2有效數字(含正數與非負數範圍子型), B1布林, S3列舉字串, A1資料陣列(元素為N2或[re,im]之N2對), O1一般物件(opt)
-//O1之判定用wsemi之isPlainObj; 其餘種類待wsemi共用檢測函數發布後改用之, 見sgud/rule/rulebook.md R-PARAM-01
-//訊息格式: `invalid <名稱>: must be <種類描述>`, 英文固定詞彙, 不帶輸入值; 檢測失敗一律同步throw Error
-import isPlainObj from 'wsemi/src/isPlainObj.mjs'
+//種類之判定一律用wsemi之共用檢測函數(單一擁有者): N2用isenum, B1用isbol, opt用getOptReader; S3列舉(type)只有兩個值, 以rd之check函數宣告
+//訊息格式: `invalid <名稱>: must be <種類描述>`, 英文固定詞彙, 不帶輸入值; 資料與純量檢測失敗一律同步throw Error, opt依K3(給了而無效視為未給, 取預設, 不拋錯), 見sgud/rule/rulebook.md R-PARAM-01
+import isenum from 'wsemi/src/isenum.mjs'
+import isbol from 'wsemi/src/isbol.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 
 
-//數字字串之格式: 先去頭尾空白, 再須為十進位寫法(可帶正負號,小數點,科學記號)
-//不收十六進位,二進位,八進位,千分位,全形數字,'Infinity','NaN',空字串與純空白
-let reNumStr = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/
+//N2範圍子型對應isenum之use: 正數(大於0)與非負數(大於等於0); 凍結之常數, 不於每次檢測配置物件
+let specPositive = Object.freeze({ use: 'positive' })
+let specNonneg = Object.freeze({ use: 'nonnegative' })
 
 
-//N2有效數字之判定與轉換, 回傳{ ok, v }(v為轉換後之數值)
-//有效輸入: 有限number, 數字字串(轉換後須為有限數); 其餘(含null,undefined,布林,NaN,Infinity,BigInt,物件,陣列,包裝物件,標記字串'-','NP','')皆無效
-//不拋錯, 只以typeof判型, 不呼叫輸入值之方法
-function parseN2(v) {
-    if (typeof v === 'number') {
-        return { ok: Number.isFinite(v), v }
-    }
-    if (typeof v === 'string') {
-        let s = v.trim()
-        if (reNumStr.test(s)) {
-            let n = Number(s)
-            if (Number.isFinite(n)) {
-                return { ok: true, v: n }
-            }
-        }
+//N2有效數字之判定與轉換, 回傳{ ok, v }(v為轉換後之數值); spec為isenum之範圍設定(未給即任意有效數字)
+//有效輸入(依wsemi isenum): 有限number, 數字字串(去頭尾空白後為十進位寫法,轉換後為有限數且未下溢); 其餘(含null,undefined,布林,NaN,Infinity,BigInt,物件,陣列,包裝物件,標記字串'-','NP','','1e-400')皆無效
+//不拋錯, 不呼叫輸入值之方法; 判為有效後取值(檢測之值即使用之值, K4)
+function parseN2(v, spec) {
+    if (isenum(v, spec)) {
+        return { ok: true, v: Number(v) }
     }
     return { ok: false, v: 0 }
 }
@@ -44,15 +37,15 @@ function descN2(range) {
 
 //純量之N2檢測, range為undefined(有效數字),'positive'(正數)或'nonneg'(非負數), 回傳轉換後之數值
 function chkNum(v, name, range) {
-    let r = parseN2(v)
-    let b = r.ok
-    if (b && range === 'positive') {
-        b = r.v > 0
+    let spec
+    if (range === 'positive') {
+        spec = specPositive
     }
-    if (b && range === 'nonneg') {
-        b = r.v >= 0
+    else if (range === 'nonneg') {
+        spec = specNonneg
     }
-    if (!b) {
+    let r = parseN2(v, spec)
+    if (!r.ok) {
         throw new Error(`invalid ${name}: must be ${descN2(range)}`)
     }
     return r.v
@@ -165,54 +158,31 @@ function chkMinShape(vs, name, minRows, minCols) {
 }
 
 
-//opt本身, undefined與null視為未給(回傳空物件), 其他非一般物件throw; 不改寫呼叫端之opt
-//O1一般物件以wsemi之isPlainObj判定: 只看原型(Object.prototype, null, 或他realm之原生Object原型), 不讀Symbol.toStringTag, 不呼叫存取器, 判型拋錯(已撤銷之Proxy等)為非
-function chkOpt(opt) {
-    if (opt === undefined || opt === null) {
-        return {}
-    }
-    if (!isPlainObj(opt)) {
-        throw new Error('invalid opt: must be an object')
-    }
-    return opt
+//opt之讀取器(wsemi getOptReader; 規格V4丙, K3, V11): name為函數名(警告訊息之前綴), opt為呼叫端之opt, 不改寫
+//opt須為一般物件(只看原型: Object.prototype, null, 或他realm之原生Object原型; 不讀Symbol.toStringTag), 只讀其自有屬性, 每鍵只取一次(存取器只呼叫一次)
+//opt為undefined或null視為未給; 給了而非一般物件(陣列,函數,Date,Map,類別實例,原始值)或判型拋錯(已撤銷之Proxy等)時, 各鍵視為未給, 全部取預設, 不報錯
+//本套件之鍵(type,useOneTurn)皆為一般鍵, 無K3例外之嚴格鍵(rd.strict), 見sgud/rule/rulebook.md R-PARAM-01.6; 給了而無效(讀取拋錯,不屬該鍵種類)視為未給, 取預設, 不報錯; opt.debug為true時另輸出警告(固定詞彙, 不含輸入值)
+function getOpt(name, opt) {
+    return getOptReader(`w-fft ${name}`, opt)
 }
 
 
-//讀取opt之鍵一次, 存取器拋錯即視為無效
-function readOpt(opt, key) {
-    try {
-        return { ok: true, v: opt[key] }
-    }
-    catch (err) {
-        return { ok: false, v: undefined }
-    }
+//S3列舉之判定函數(type)
+function isType(v) {
+    return v === 'dft' || v === 'pow2'
 }
 
 
-//opt.type, S3列舉字串'dft'或'pow2', undefined與null取預設'dft', 給了而不在列舉內throw(不靜默改用預設)
-function optType(opt) {
-    let r = readOpt(opt, 'type')
-    if (r.ok && (r.v === undefined || r.v === null)) {
-        return 'dft'
-    }
-    if (!r.ok || (r.v !== 'dft' && r.v !== 'pow2')) {
-        throw new Error(`invalid opt.type: must be one of 'dft', 'pow2'`)
-    }
-    return r.v
+//opt.type, S3列舉字串'dft'或'pow2', 預設'dft'; undefined,null,不在列舉內,讀取拋錯皆取預設
+function optType(rd) {
+    return rd('type', 'dft', isType, `one of 'dft', 'pow2'`, `'dft'`)
 }
 
 
-//opt.useOneTurn, B1布林, undefined與null取預設true, 給了而非true/false(含'true','n',1,0)throw
-function optUseOneTurn(opt) {
-    let r = readOpt(opt, 'useOneTurn')
-    if (r.ok && (r.v === undefined || r.v === null)) {
-        return true
-    }
-    if (!r.ok || typeof r.v !== 'boolean') {
-        throw new Error('invalid opt.useOneTurn: must be a boolean')
-    }
-    return r.v
+//opt.useOneTurn, B1布林, 預設true; undefined,null,非true/false(含'true','n',1,0),讀取拋錯皆取預設
+function optUseOneTurn(rd) {
+    return rd('useOneTurn', true, isbol, 'a boolean', 'true')
 }
 
 
-export { parseN2, chkNum, chkArr, chkArrCplx, chkMat, chkMatCplx, chkMinLen, chkMinShape, chkOpt, optType, optUseOneTurn }
+export { parseN2, chkNum, chkArr, chkArrCplx, chkMat, chkMatCplx, chkMinLen, chkMinShape, getOpt, optType, optUseOneTurn }

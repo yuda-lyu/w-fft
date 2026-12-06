@@ -1,5 +1,6 @@
 import _ from 'lodash-es'
 import assert from 'assert'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import wf from '../src/WFft.mjs'
 
 
@@ -124,11 +125,26 @@ describe(`type='pow2'`, function() {
         assert.strict.ok(maxdiff(fd, fp) < 1e-12)
     })
 
-    it(`should throw an error without echoing the value when type is invalid`, async function() {
+    it(`should use the default dft without throwing, and without echoing the value in the warning, when type is invalid`, async function() {
 
-        //spec(輸入參數之檢測機制 §3.4 S3, §6): 列舉外之type無效, 訊息格式`invalid <名稱>: must be <種類描述>`且不帶輸入值
-        assert.throws(() => wf.fft1d([1, 2, 3, 4], { type: 'abc' }), { message: `invalid opt.type: must be one of 'dft', 'pow2'` })
-        assert.throws(() => wf.fft2d([[1, 2], [3, 4]], { type: 'abc' }), { message: `invalid opt.type: must be one of 'dft', 'pow2'` })
+        //spec(輸入參數之檢測機制 §2 K3, §3.4 S3, §6): 列舉外之type視為未給, 改用預設'dft'(不throw); opt.debug為true時之警告為固定詞彙、不帶輸入值
+        getOptReader.resetWarned()
+        let msgs = []
+        let funLog = (msg) => {
+            msgs.push(msg)
+        }
+        //資料點數非2冪次, 使dft與pow2之輸出點數不同, 可分辨實際採用者
+        let r1 = wf.fft1d([1, 2, 3], { type: 'abc', debug: true, funLog })
+        assert.strict.deepStrictEqual(r1, wf.fft1d([1, 2, 3], { type: 'dft' }))
+        assert.strict.ok(r1.length === 3 && wf.fft1d([1, 2, 3], { type: 'pow2' }).length === 4)
+        let r2 = wf.fft2d([[1, 2, 3], [4, 5, 6]], { type: 'abc', debug: true, funLog })
+        assert.strict.deepStrictEqual(r2, wf.fft2d([[1, 2, 3], [4, 5, 6]], { type: 'dft' }))
+        assert.strict.ok(r2.length === 2 && wf.fft2d([[1, 2, 3], [4, 5, 6]], { type: 'pow2' }).length === 4)
+        assert.strict.deepStrictEqual(msgs, [
+            `[w-fft fft1d] invalid opt.type: must be one of 'dft', 'pow2', using default 'dft'`,
+            `[w-fft fft2d] invalid opt.type: must be one of 'dft', 'pow2', using default 'dft'`,
+        ])
+        assert.strict.ok(msgs.every((v) => !v.includes('abc')))
     })
 
 })

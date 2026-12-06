@@ -41,3 +41,14 @@
 - **判型改寬之連帶**:包裝一般物件而 get 陷阱一律拋錯之 Proxy,舊判定在讀標籤時即拋而拒;新判定收下後由第一個讀取之鍵(`useOneTurn` 或 `type`)報錯.訊息改變處須補測試並寫入 README.
 - **建置**:`src/` 首次引用 wsemi(深層匯入 `wsemi/src/isPlainObj.mjs`),rollup 無 external 而打包進 UMD(約增 300 位元組);驗證時以 `rollupFiles` 輸出至暫存目錄,不重建入版控之 `dist/`.
 - **變異**:8 個(還原舊判定、只看 `typeof`、不檢、只看 toString 標籤、不收他 realm、原型之原型為 null 即收、不捕捉判型例外、舊判定去掉標籤)全殺;「不收他 realm」只被他 realm 之案(修前亦綠之鎖定案)抓到,故鎖定案不可因「修前即綠」而省略.
+
+## 參數檢測收斂:isenum／isbol／getOptReader(2026-12-06,第 951 項,R-PARAM-01)
+
+- **換共用判定函數前,先以舊新逐類比對語意差集**:`isenum` 與舊 `parseN2` 之差只有下溢字串(舊:轉為 0 而有效;新:無效)與正則回溯;`use:'positive'`／`'nonnegative'` 與舊 `> 0`／`>= 0` 在 `-0`、`'0'`、`'-0'` 上一致;取值用 `Number(v)`(`Number()` 之空白集合與 `trim` 相同,故與 `isenum` 之去空白一致).
+- **opt 改 `getOptReader` 後,舊測試之「結果等於預設」斷言失去鑑別力**:非一般物件視為未給後,『沒讀到鍵』與『讀到預設值』之輸出相同.要以標記資料使讀取與否可由輸出分辨:資料長度取非 2 冪次(`type:'pow2'` 補零,輸出點數與 `'dft'` 不同),並於測試內以斷言守住前提(兩種輸出 `JSON.stringify` 不同);`useOneTurn` 要另選帶通上限(1D 取 0.27、2D 取 0.3 之 4×4)使 true／false 輸出不同——`entries` 預設之 0.3 於 8 點 1D 下兩者輸出相同,直接沿用會得無鑑別力之案.
+- **只讀自有屬性之測法**:`vm.runInNewContext("Object.prototype.type = 'pow2'; ({})")` 得他 realm 之一般物件而帶繼承之鍵,污染只在該 realm 內;舊 `opt[key]` 讀得到繼承之鍵,新版不讀.模組命名空間物件取自有鍵,用 `await import('data:text/javascript,export const type = "pow2"')`(不需另建檔).
+- **`opt.debug` 警告之測試**:去重表為行程級(同函數名前綴同鍵一次),每案前須 `getOptReader.resetWarned()`;`funLog` 之第二參數為 `{ fn, reason, key }`,`reason` 為 `invalid`(不屬該鍵種類)或 `unreadable`(讀取拋錯);警告不含輸入值,測試以含 `SECRET` 字樣之輸入驗之.opt 非一般物件時 `debug` 與 `funLog` 讀不到,不警告.
+- **長串回溯實測(Node v24.22.1)**:舊正則 1 萬位 139 ms、2 萬位 629 ms、4 萬位 2819 ms(平方成長);新式 100 萬位 3 ms.測試以 4 萬位加上限 500 毫秒守住(修前約 4.7 秒紅、修後約 0 毫秒).
+- **打包體積代價**:採 `getOptReader` 後,其依賴(`iseint`、`cint`、`_numOpt` 等)被 rollup 一併打包,UMD 由 204914 增至 261540 位元組(+55.3 KB,+27.6%;以同法打包改前 `src/` 得 204914,與入版控之 `dist/` 同).瀏覽器端使用者有此代價,已列回饋(wsemi 可否使 `getOptReader` 之整數與數值讀取按需載入).
+- **對拍(L3)與其自檢**:語料 13770 筆呼叫(8 函數 × 資料長度 1～128 與 2D 十種形狀 × 數字／數字字串／混合／特殊值〔`-0`、`5e-324`、`0e-400`、`.5`、`1.`、`00012`、`1E3`〕× 15 種 opt 形態 × dt 與帶通組合),逐位比對(number 以 IEEE754 位元,區分 `-0`);工具自檢以「多一筆」「少一筆」「改一個數字 +1 ulp」三種變異皆判為不同;語料之鑑別力以原始碼層 3 個變異驗(預設 type 改 pow2、預設 useOneTurn 改 false、數字字串不轉換),各得 3903、1738、4481 筆差異.
+- **機械變異工具之涵蓋範圍**:`mutcheck` 只在改動行之語法點產生變異,本輪僅 17 個(皆在 `_chkParam.mjs`),8 個入口檔之改動行(`getOpt(函數名, opt)` 之函數名字面值)不產生變異;函數名是否與入口相符改由 `unit-param` 之警告案(逐入口斷言前綴)守住.
