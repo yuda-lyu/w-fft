@@ -1,15 +1,15 @@
 {
   "name": "w-fft",
-  "version": "1.0.90",
+  "version": "1.0.91",
   "description": "一維與二維快速傅立葉轉換、頻譜分析與濾波工具",
   "main": "dist/w-fft.umd.js",
   "dependencies": {
     "mathjs": "^15.3.0",
     "ml-fft": "^1.3.5",
-    "wsemi": "^1.9.108"
+    "wsemi": "^1.9.109"
   },
   "devDependencies": {
-    "w-package-tools": "^1.1.39"
+    "w-package-tools": "^1.1.40"
   },
   "scripts": {
     "test": "mocha --parallel \"test/*.test.mjs\" --timeout 180000",
