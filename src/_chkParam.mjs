@@ -1,41 +1,30 @@
 //輸入參數之檢測(本套件內之小型輔助函數, 集中於本檔; 規格為跨套件之[輸入參數之檢測機制])
 //種類: N2有效數字(含正數與非負數範圍子型), B1布林, S3列舉字串, A1資料陣列(元素為N2或[re,im]之N2對), O1一般物件(opt)
-//種類之判定一律用wsemi之共用檢測函數(單一擁有者): N2用isenum, B1用isbol, opt用getOptReader; S3列舉(type)只有兩個值, 以rd之check函數宣告
+//種類之判定一律用wsemi之共用檢測函數(單一擁有者): 純量之N2用chkValue, 資料陣列元素之N2用isenum, B1用isbol, opt用getOptReader(S3列舉以rd.enum)
 //訊息格式: `invalid <名稱>: must be <種類描述>`, 英文固定詞彙, 不帶輸入值; 資料與純量檢測失敗一律同步throw Error, opt依K3(給了而無效視為未給, 取預設, 不拋錯), 見sgud/rule/rulebook.md R-PARAM-01
 import isenum from 'wsemi/src/isenum.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
+import chkValue from 'wsemi/src/chkValue.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 
 
-//N2範圍子型對應isenum之use: 正數(大於0)與非負數(大於等於0); 凍結之常數, 不於每次檢測配置物件
-let specPositive = Object.freeze({ use: 'positive' })
-let specNonneg = Object.freeze({ use: 'nonnegative' })
+//純量N2之範圍子型對應chkValue之範圍設定: 正數(大於0)與非負數(大於等於0), 訊息之種類描述由chkValue組成; 凍結之常數, 不於每次檢測配置物件
+let specPositive = Object.freeze({ gt: 0 })
+let specNonneg = Object.freeze({ min: 0 })
 
 
-//N2有效數字之判定與轉換, 回傳{ ok, v }(v為轉換後之數值); spec為isenum之範圍設定(未給即任意有效數字)
+//資料陣列元素之N2判定與轉換, 回傳{ ok, v }(v為轉換後之數值)
 //有效輸入(依wsemi isenum): 有限number, 數字字串(去頭尾空白後為十進位寫法,轉換後為有限數且未下溢); 其餘(含null,undefined,布林,NaN,Infinity,BigInt,物件,陣列,包裝物件,標記字串'-','NP','','1e-400')皆無效
 //不拋錯, 不呼叫輸入值之方法; 判為有效後取值(檢測之值即使用之值, K4)
-function parseN2(v, spec) {
-    if (isenum(v, spec)) {
+function parseN2(v) {
+    if (isenum(v)) {
         return { ok: true, v: Number(v) }
     }
     return { ok: false, v: 0 }
 }
 
 
-//種類描述
-function descN2(range) {
-    if (range === 'positive') {
-        return 'a positive number'
-    }
-    if (range === 'nonneg') {
-        return 'a non-negative number'
-    }
-    return 'a valid number'
-}
-
-
-//純量之N2檢測, range為undefined(有效數字),'positive'(正數)或'nonneg'(非負數), 回傳轉換後之數值
+//純量之N2檢測, range為undefined(有效數字),'positive'(正數)或'nonneg'(非負數), 回傳轉換後之數值; 有效值之定義與資料陣列元素相同
 function chkNum(v, name, range) {
     let spec
     if (range === 'positive') {
@@ -44,9 +33,9 @@ function chkNum(v, name, range) {
     else if (range === 'nonneg') {
         spec = specNonneg
     }
-    let r = parseN2(v, spec)
+    let r = chkValue(v, 'N2', name, spec)
     if (!r.ok) {
-        throw new Error(`invalid ${name}: must be ${descN2(range)}`)
+        throw new Error(r.msg)
     }
     return r.v
 }
@@ -167,15 +156,9 @@ function getOpt(name, opt) {
 }
 
 
-//S3列舉之判定函數(type)
-function isType(v) {
-    return v === 'dft' || v === 'pow2'
-}
-
-
 //opt.type, S3列舉字串'dft'或'pow2', 預設'dft'; undefined,null,不在列舉內,讀取拋錯皆取預設
 function optType(rd) {
-    return rd('type', 'dft', isType, `one of 'dft', 'pow2'`, `'dft'`)
+    return rd.enum('type', 'dft', ['dft', 'pow2'])
 }
 
 

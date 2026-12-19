@@ -135,8 +135,8 @@ console.log(r.map((v) => `${v.freq}Hz:${Math.round(v.ampl)}`).slice(0, 4))
 
 ## Breaking changes
 
-### Invalid `opt` and invalid `opt` keys fall back to the defaults; underflow strings are no longer numbers (next release)
-`opt` is now read with wsemi `getOptReader`, and numbers are judged with wsemi `isenum` and `isbol` (the shared checks of the cross-package input-check rule). Data (`arr`, `mat`), `dt`, `hzStart` and `hzEnd` are required parameters and still throw when invalid; `opt` and its keys are optional, so an unexpected value is treated as not given and the default is used.
+### Invalid `opt` and invalid `opt` keys fall back to the defaults; underflow strings are no longer numbers (1.0.87)
+`opt` is now read with wsemi `getOptReader`, and inputs are judged with the wsemi shared checks of the cross-package input-check rule: numbers with `isenum` (elements of `arr`/`mat`) and `chkValue` (`dt`, `hzStart`, `hzEnd`), which share one definition of a number, and `useOneTurn` with `isbol`. Data (`arr`, `mat`), `dt`, `hzStart` and `hzEnd` are required parameters and still throw when invalid; `opt` and its keys are optional, so an unexpected value is treated as not given and the default is used.
 
 - **`opt` given but not a plain object** (a number, string, boolean, array, function, `Date`, `Map`, class instance, revoked `Proxy`, ...) used to throw `invalid opt: must be an object`. It is now treated as not given: every key takes its default and nothing is thrown, and no key of such an object is read (a class instance with its own `type: 'pow2'` still gives `type: 'dft'`). `undefined` and `null` are unchanged (not given).
 - **`opt.type` and `opt.useOneTurn` given but invalid** (`type` not `'dft'` or `'pow2'`, `useOneTurn` not `true` or `false`, or reading the key throws) used to throw `invalid opt.type: must be one of 'dft', 'pow2'` or `invalid opt.useOneTurn: must be a boolean`. They now take their defaults (`'dft'` and `true`) and nothing is thrown, for all 8 functions (`fft*`/`ifft*` read only `type`). Both are ordinary keys, not exceptions to the fall-back rule: they are neither security related nor a choice of what is written or deleted; they select between two documented numerical definitions of the same result. Pass `opt.debug: true` (and optionally `opt.funLog`) to get a fixed-text warning that names the function, the key and the default used and never contains the value, for example `[w-fft fft1d] invalid opt.type: must be one of 'dft', 'pow2', using default 'dft'`.
@@ -145,7 +145,7 @@ console.log(r.map((v) => `${v.freq}Hz:${Math.round(v.ampl)}`).slice(0, 4))
 - **Long digit strings are rejected in linear time.** A string of tens of thousands of digits followed by an invalid character used to take seconds (quadratic regular-expression backtracking, about 3 seconds for 40,000 digits); it is now rejected immediately.
 - **Not changed**: the numeric results for valid input (compared bit for bit on 13,770 calls over all 8 functions, both `type` values, both `useOneTurn` values, number and numeric-string input), the public signatures, and the messages for invalid data, `dt`, `hzStart` and `hzEnd`.
 
-### Plain-object check of `opt` (next release)
+### Plain-object check of `opt` (1.0.79)
 
 *Superseded in part by the section above: a non-plain-object `opt` is no longer rejected (it is treated as not given), and invalid `opt.type` / `opt.useOneTurn` no longer throw. The prototype-only judgement of a plain object described here is unchanged.*
 

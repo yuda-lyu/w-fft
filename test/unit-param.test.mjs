@@ -4,7 +4,7 @@ import assert from 'assert'
 import vm from 'vm'
 import wf from '../src/WFft.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
-import { parseN2 } from '../src/_chkParam.mjs'
+import { parseN2, chkNum } from '../src/_chkParam.mjs'
 import expectInvalid from './tools/expectInvalid.mjs'
 
 
@@ -111,6 +111,34 @@ let entries = [
 ]
 
 
+describe(`chkNum`, function() {
+
+    it(`should apply the positive and non-negative ranges and return the converted number`, async function() {
+        //spec §3.2 N2範圍子型: 正數為大於0, 非負數為大於等於0; 數字字串轉換後才判定(K4: 回傳轉換後之數值)
+        assert.strict.deepStrictEqual(chkNum(' 5e-1 ', 'dt', 'positive'), 0.5)
+        expectInvalid(() => chkNum(0, 'dt', 'positive'), 'invalid dt: must be a positive number')
+        expectInvalid(() => chkNum('0', 'dt', 'positive'), 'invalid dt: must be a positive number')
+        expectInvalid(() => chkNum(-1, 'dt', 'positive'), 'invalid dt: must be a positive number')
+        assert.strict.deepStrictEqual(chkNum('0', 'hzStart', 'nonneg'), 0)
+        expectInvalid(() => chkNum('-1e-5', 'hzStart', 'nonneg'), 'invalid hzStart: must be a non-negative number')
+        //下溢字串轉換後為0, 非負數亦不收
+        expectInvalid(() => chkNum('1e-400', 'hzStart', 'nonneg'), 'invalid hzStart: must be a non-negative number')
+        //-0與'-0'之邊界: positive拒(-0不大於0), nonneg收(-0大於等於0)且取值保留-0
+        expectInvalid(() => chkNum(-0, 'dt', 'positive'), 'invalid dt: must be a positive number')
+        expectInvalid(() => chkNum('-0', 'dt', 'positive'), 'invalid dt: must be a positive number')
+        assert.strict.deepStrictEqual(chkNum(-0, 'hzEnd', 'nonneg'), -0)
+        assert.strict.deepStrictEqual(chkNum('-0', 'hzEnd', 'nonneg'), -0)
+    })
+
+    it(`should accept any valid number when no range is given`, async function() {
+        //spec §3.2 N2: 未限範圍時任意有效數字(含負數), 無效者之種類描述為a valid number
+        assert.strict.deepStrictEqual(chkNum(' -2.5 ', 'x'), -2.5)
+        expectInvalid(() => chkNum('NP', 'x'), 'invalid x: must be a valid number')
+    })
+
+})
+
+
 describe(`parseN2`, function() {
 
     let goods = [
@@ -132,23 +160,6 @@ describe(`parseN2`, function() {
             assert.strict.deepStrictEqual(false, parseN2(v).ok)
         })
     }
-
-    it(`should apply the isenum range to the use option: positive and nonnegative`, async function() {
-        //spec §3.2 N2範圍子型(§7.1 isenum之use): positive為大於0, nonnegative為大於等於0; 數字字串轉換後才判定
-        assert.strict.deepStrictEqual({ ok: true, v: 0.5 }, parseN2(' 5e-1 ', { use: 'positive' }))
-        assert.strict.deepStrictEqual(false, parseN2(0, { use: 'positive' }).ok)
-        assert.strict.deepStrictEqual(false, parseN2('0', { use: 'positive' }).ok)
-        assert.strict.deepStrictEqual(false, parseN2(-1, { use: 'positive' }).ok)
-        assert.strict.deepStrictEqual({ ok: true, v: 0 }, parseN2('0', { use: 'nonnegative' }))
-        assert.strict.deepStrictEqual(false, parseN2('-1e-5', { use: 'nonnegative' }).ok)
-        //下溢字串轉換後為0, 非負數亦不收(舊版以0收下)
-        assert.strict.deepStrictEqual(false, parseN2('1e-400', { use: 'nonnegative' }).ok)
-        //-0與'-0'之邊界(與舊式 > 0、>= 0 相同): positive拒(-0不大於0), nonnegative收(-0大於等於0)且取值保留-0
-        assert.strict.deepStrictEqual(false, parseN2(-0, { use: 'positive' }).ok)
-        assert.strict.deepStrictEqual(false, parseN2('-0', { use: 'positive' }).ok)
-        assert.strict.deepStrictEqual({ ok: true, v: -0 }, parseN2(-0, { use: 'nonnegative' }))
-        assert.strict.deepStrictEqual({ ok: true, v: -0 }, parseN2('-0', { use: 'nonnegative' }))
-    })
 
     it(`should reject a long digit string followed by an invalid character in linear time`, async function() {
         //spec §3.1: 原式\d+\.?\d*於長串數字後接非法字元時為O(n^2)回溯(4萬位約數秒), 須為線性; 以上限守住(線性約0ms, 遠低於上限)

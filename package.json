@@ -1,6 +1,6 @@
 {
   "name": "w-fft",
-  "version": "1.0.97",
+  "version": "1.0.98",
   "description": "一維與二維快速傅立葉轉換、頻譜分析與濾波工具",
   "main": "dist/w-fft.umd.js",
   "dependencies": {
