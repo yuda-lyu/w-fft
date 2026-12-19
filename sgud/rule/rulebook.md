@@ -6,7 +6,7 @@
 
 **規格(單一來源)**:跨套件規格〈輸入參數之檢測機制〉(主控規格庫 `dspec/輸入參數之檢測機制.md`,2026-10-31 改寫;opt 之 §4 V4 於 2026-11-30 改為丙案;§3.1 數字字串於 wsemi `isenum` 實作時改為線性並加下溢判定).本節只記本套件如何套用,判準以該規格為準,不重抄.適用其中已確定之部分:N2、範圍子型、B1、S3、A1、O1、K3～K6、K9、V4 丙、V11、§5.1(同步數值計算 throw Error)、§6(訊息,不帶值).待確認之 Q1、Q2 與本套件無關(訊息一律不帶值).
 
-**單一擁有者**:`src/_chkParam.mjs`(本套件內之輔助函數,集中於單一檔案).種類之判定用 wsemi 共用檢測函數(依賴 wsemi `^1.9.117`,深層匯入 `wsemi/src/<函數>.mjs`,建置時打包進 UMD):純量之 N2 用 `chkValue(v, 'N2', 名稱, …)`(範圍子型:正數 `{ gt: 0 }`、非負數 `{ min: 0 }`;訊息由其組成;回傳轉換後之值,檢測之值即使用之值)、資料陣列元素之 N2 用 `isenum`(轉換為 `Number(v)`,有效值之定義與 `chkValue` 相同)、B1 用 `isbol`、opt 本身與各鍵之讀取用 `getOptReader`(`rd`,寬鬆讀取)、S3(`type`)用 `rd.enum`.仍為本檔自寫者:A1 資料陣列之逐元素檢測(wsemi `chkValues` 於大型陣列之耗時大增,待其加快路徑〔排程第 1369 項〕後改用,見 `sgud/state/state.md`)、複數對與矩形矩陣之結構檢測(wsemi 無對應)與最小長度檢查(`chkMinLen`／`chkMinShape`,FFT 特有,見 R-LEN-01).不得用 wsemi `cdbl`／`cint` 作判定(非數字回 0),不得用 `isnum`／`ispnum`／`isp0num`(收 `'0x10'`、`'Infinity'`,較規格寬).2026-12-06(第 951 項)起不再自寫數字正則(舊 `reNumStr`:`\d+\.?\d*` 於長串回溯 O(n²),且下溢字串 `'1e-400'` 靜默當 0)與 opt 判型(舊 `chkOpt`／`readOpt`).
+**單一擁有者**:`src/_chkParam.mjs`(本套件內之輔助函數,集中於單一檔案).種類之判定用 wsemi 共用檢測函數(依賴 wsemi `^1.9.117`,深層匯入 `wsemi/src/<函數>.mjs`,建置時打包進 UMD):純量之 N2 用 `chkValue(v, 'N2', 名稱, …)`(範圍子型:正數 `{ gt: 0 }`、非負數 `{ min: 0 }`;訊息由其組成;回傳轉換後之值,檢測之值即使用之值)、資料陣列元素之 N2 用 `isenum`(轉換為 `Number(v)`,有效值之定義與 `chkValue` 相同)、B1 用 `isbol`、opt 本身與各鍵之讀取用 `getOptReader`(`rd`,寬鬆讀取)、S3(`type`)用 `rd.enum`.仍為本檔自寫者:A1 資料陣列之逐元素檢測(wsemi `chkValues` 改用案未採用、待裁示,見下〈已知不處理〉)、複數對與矩形矩陣之結構檢測(wsemi 無對應)與最小長度檢查(`chkMinLen`／`chkMinShape`,FFT 特有,見 R-LEN-01).不得用 wsemi `cdbl`／`cint` 作判定(非數字回 0),不得用 `isnum`／`ispnum`／`isp0num`(收 `'0x10'`、`'Infinity'`,較規格寬).2026-12-06(第 951 項)起不再自寫數字正則(舊 `reNumStr`:`\d+\.?\d*` 於長串回溯 O(n²),且下溢字串 `'1e-400'` 靜默當 0)與 opt 判型(舊 `chkOpt`／`readOpt`).
 
 ### 規則
 
@@ -50,6 +50,7 @@
 - (已處理,2026-10-31)資料長度 1 之頻譜與週期:原列於此之退化結果(`spectrum*` 回空、`filter*` 回 0)改為入口拋錯,見 R-LEN-01.
 - `hzStart` 大於 `hzEnd`:不報錯,無頻率通過,輸出全 0;規格未定跨參數關係.
 - 輸出溢位:有限之大數輸入(如 1e308)使輸出為 `NaN`,不另檢查輸出.
+- A1 資料陣列(`chkArr`)改用 wsemi `chkValues`(`{ nonEmpty: true }`):2026-12-19 以 wsemi 1.9.118 評估,全程耗時增幅逾 10%,未採用、待裁示(量測見 `sgud/state/state.md`).現行自寫檢測與 `chkValues` 之收拒,於一般陣列之數字、數字字串、各類無效元素、空洞(原型鏈無值)、空陣列、TypedArray、非陣列、透明 Proxy 相同;差異僅下列:①存取器元素:現行呼叫並收其回傳值(拋錯則原生錯誤外洩),`chkValues` 不呼叫、報 `invalid arr[i]: must be a readable value`;②空洞而原型鏈上有值:現行收原型值,`chkValues` 視為 `undefined` 而拒;③陣列 Proxy:`get` 陷阱改值者現行收改後之值、`chkValues` 收底層之值(數值結果不同);`get` 陷阱對索引拋錯者現行拋原生錯誤、`chkValues` 收;僅有 `get` 陷阱之虛擬元素、`getOwnPropertyDescriptor`／`ownKeys` 陷阱拋錯、`length` 不可信(NaN、-1、少報、拋錯)、已撤銷之 Proxy,`chkValues` 拒收(`must be a valid number`／`invalid arr: must be a readable array`),現行分別收下、靜默截斷或拋原生錯誤.改用時屬行為變更,須記入〈破壞性變更紀錄〉與 README.
 
 ### 破壞性變更紀錄
 
