@@ -20,7 +20,7 @@
 
 ## 已知缺口與待辦
 
-- **待裁示(第 1370 項下游)**:A1 資料陣列檢測改用 wsemi `chkValues`(1.9.118)未採用——全程耗時增幅逾 10%:Node v24 `type:'pow2'` 1024 點 `fft1d` +25%、`spectrum1d` +34%(65536 點以上之 `fft1d`／`spectrum1d` 增幅 -3～+7%;`filter1d` 65536 點 +15%,而檢測增量僅約 1 ms,推測含量測雜訊);瀏覽器(headless,載入 UMD)`pow2` `fft1d`／`spectrum1d` 於 1024～1048576 點 +33～86%.檢測本身(1024／1048576 點)Node 9.5→33 µs／19→36 ms、瀏覽器 7.6→58 µs／17→90 ms(瀏覽器無 `util.types`,走一般路徑).UMD 增 2017 位元組(gzip +504).改用時之行為差異見 `sgud/rule/rulebook.md` R-PARAM-01〈已知不處理〉.
+- **已裁定:維持自寫檢測(主控 2026-12-19 裁 A;第 1370 項下游)**:A1 資料陣列檢測改用 wsemi `chkValues`(1.9.118)未採用,續於主控排程第 1385 項(wsemi 1.9.119 之改善:Node 快 3～19%、瀏覽器 3～6%,瀏覽器無法安全判定 Proxy 而快路徑不啟用;門檻:全程增幅 ≤ 10% 才改用,屆時以 ff1370 之 patch 重量測).當時之量測——全程耗時增幅逾 10%:Node v24 `type:'pow2'` 1024 點 `fft1d` +25%、`spectrum1d` +34%(65536 點以上之 `fft1d`／`spectrum1d` 增幅 -3～+7%;`filter1d` 65536 點 +15%,而檢測增量僅約 1 ms,推測含量測雜訊);瀏覽器(headless,載入 UMD)`pow2` `fft1d`／`spectrum1d` 於 1024～1048576 點 +33～86%.檢測本身(1024／1048576 點)Node 9.5→33 µs／19→36 ms、瀏覽器 7.6→58 µs／17→90 ms(瀏覽器無 `util.types`,走一般路徑).UMD 增 2017 位元組(gzip +504).改用時之行為差異見 `sgud/rule/rulebook.md` R-PARAM-01〈已知不處理〉.
 - 最小長度之數字為依演算法與「頻率軸至少 1 個非直流點」判準所定(R-LEN-01〈已知不處理 / 可調整處〉):`spectrum` 之 4 若改採「輸出非空」判準可降為 2,待主控裁示;`hzStart > hzEnd` 不報錯、輸出溢位不檢:見 R-PARAM-01〈已知不處理〉.
 - 是否收 TypedArray(`Float64Array` 等)為資料陣列:規格 A1 只收 `Array.isArray`,現依規格視為無效(舊版碰巧可用);如需收,須先改規格.
 - 待使用者確認:`opt.type`／`opt.useOneTurn` 判為一般鍵(R-PARAM-01.6 ③,第 951 項依規格 §4 V4 載明本套件無嚴格鍵之裁定).若改列 K3 例外(`rd.strict`),則給了而無效改為拋錯,且 8 個函數(皆讀 `type`)對非一般物件之 opt 改拒 `invalid opt: must be a readable object`.
