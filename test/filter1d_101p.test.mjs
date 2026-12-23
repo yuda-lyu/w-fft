@@ -1,8 +1,6 @@
 import fs from 'fs'
-import _ from 'lodash-es'
-import w from 'wsemi'
-import assert from 'assert'
 import wf from '../src/WFft.mjs'
+import assertClose from './tools/approx.mjs'
 
 
 describe(`filter1d_101p`, function() {
@@ -114,25 +112,22 @@ describe(`filter1d_101p`, function() {
         4.04272969267705E-14,
     ]
 
+    //基準檔之浮點末位隨'dft'核心之旋轉因子捨入而異, 以容差1e-12比對
+    let base = (name) => fs.readFileSync(`./test/${name}`, 'utf8').split('\n').map(Number)
+
     it(`should return 'filter1d_101p_0_2Hz.txt' when filter 0~2Hz`, async function() {
         let res = wf.filter1d(arr, dt, 0, 2)
-        let rs = _.join(_.map(res, w.cstr), '\n')
-        let rt = fs.readFileSync('./test/filter1d_101p_0_2Hz.txt', 'utf8')
-        assert.strict.deepStrictEqual(rs, rt)
+        assertClose(res, base('filter1d_101p_0_2Hz.txt'), 1e-12)
     })
 
     it(`should return 'filter1d_101p_0_4Hz.txt' when filter 0~4Hz`, async function() {
         let res = wf.filter1d(arr, dt, 0, 4)
-        let rs = _.join(_.map(res, w.cstr), '\n')
-        let rt = fs.readFileSync('./test/filter1d_101p_0_4Hz.txt', 'utf8')
-        assert.strict.deepStrictEqual(rs, rt)
+        assertClose(res, base('filter1d_101p_0_4Hz.txt'), 1e-12)
     })
 
     it(`should return 'filter1d_101p_4_8Hz.txt' when filter 4~8Hz`, async function() {
         let res = wf.filter1d(arr, dt, 4, 8)
-        let rs = _.join(_.map(res, w.cstr), '\n')
-        let rt = fs.readFileSync('./test/filter1d_101p_4_8Hz.txt', 'utf8')
-        assert.strict.deepStrictEqual(rs, rt)
+        assertClose(res, base('filter1d_101p_4_8Hz.txt'), 1e-12)
     })
 
 })

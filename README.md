@@ -59,19 +59,19 @@ console.log(res)
 //   [ 120, 0 ],
 //   [ -8, 40.21871593700678 ],
 //   [ -8, 19.31370849898476 ],
-//   [ -8.000000000000002, 11.972846101323912 ],
+//   [ -7.999999999999999, 11.972846101323913 ],
 //   [ -8, 8 ],
-//   [ -7.999999999999999, 5.345429103354391 ],
-//   [ -8, 3.3137084989847594 ],
-//   [ -8.000000000000002, 1.5912989390372623 ],
+//   [ -8, 5.345429103354391 ],
+//   [ -8, 3.313708498984761 ],
+//   [ -7.999999999999999, 1.5912989390372623 ],
 //   [ -8, 0 ],
-//   [ -8, -1.5912989390372623 ],
-//   [ -7.999999999999999, -3.3137084989847594 ],
-//   [ -7.999999999999998, -5.345429103354393 ],
-//   [ -7.999999999999999, -8 ],
-//   [ -7.999999999999999, -11.97284610132391 ],
-//   [ -7.999999999999997, -19.31370849898476 ],
-//   [ -7.999999999999993, -40.21871593700678 ]
+//   [ -7.999999999999999, -1.5912989390372623 ],
+//   [ -8, -3.313708498984761 ],
+//   [ -8, -5.345429103354391 ],
+//   [ -8, -8 ],
+//   [ -7.999999999999999, -11.972846101323913 ],
+//   [ -8, -19.31370849898476 ],
+//   [ -8, -40.21871593700678 ]
 // ]
 
 arr = [
@@ -96,9 +96,9 @@ res = wf.ifft1d(arr)
 console.log(res)
 // => [
 //                    0,                  1,
-//   2.0000000000000004, 3.0000000000000013,
+//                    2, 3.0000000000000018,
 //                    4,  5.000000000000002,
-//                    6,  7.000000000000001,
+//                    6,                  7,
 //                    8,                  9,
 //                   10, 10.999999999999998,
 //                   12, 12.999999999999998,
@@ -134,6 +134,13 @@ console.log(r.map((v) => `${v.freq}Hz:${Math.round(v.ampl)}`).slice(0, 4))
 ```
 
 ## Breaking changes
+
+### `type: 'dft'` is computed with ml-fft instead of mathjs (later than 1.0.102)
+`type: 'dft'` (the default) is still the true n-point (m×n-point) DFT of any length, without zero padding. Only the implementation changed: lengths that are powers of 2 use the radix-2 FFT of `ml-fft`, other lengths use Bluestein (chirp-z) on top of the same FFT, and 2D transforms rows and then columns. `mathjs` is no longer a dependency. On one test machine (Node 26), `fft2d` of 512×512 went from about 6 s to about 25 ms, `fft1d` of 65536 points from about 1.2 s to under 10 ms, and of 65537 points from about 15 s to about 0.1 s.
+
+- **Values differ from earlier versions in the last digits**, so compare stored results with a tolerance, not bit for bit. Against a direct evaluation of the definition, the relative error (to the largest output) stays below 1e-13 for every tested length (1 to 4099, 2D up to 101×64) and on sampled frequency bins up to 524287 points.
+- **The difference between old and new results can exceed 1e-13** on lengths that are not powers of 2, because the earlier implementation was less accurate there (about 6e-12 at 4099 points). On large powers of 2 (65536 points) the earlier implementation was slightly more accurate (about 6e-16 against 9e-15); both are far below 1e-13.
+- **Not changed**: function names, parameters, defaults, error messages, output shapes, and every `type: 'pow2'` result (compared bit for bit).
 
 ### Invalid `opt` and invalid `opt` keys fall back to the defaults; underflow strings are no longer numbers (1.0.87)
 `opt` is now read with wsemi `getOptReader`, and inputs are judged with the wsemi shared checks of the cross-package input-check rule: numbers with `isenum` (elements of `arr`/`mat`) and `chkValue` (`dt`, `hzStart`, `hzEnd`), which share one definition of a number, and `useOneTurn` with `isbol`. Data (`arr`, `mat`), `dt`, `hzStart` and `hzEnd` are required parameters and still throw when invalid; `opt` and its keys are optional, so an unexpected value is treated as not given and the default is used.

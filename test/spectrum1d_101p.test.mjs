@@ -1,6 +1,7 @@
 import fs from 'fs'
 import assert from 'assert'
 import wf from '../src/WFft.mjs'
+import assertClose from './tools/approx.mjs'
 
 
 describe(`spectrum1d_101p`, function() {
@@ -114,9 +115,10 @@ describe(`spectrum1d_101p`, function() {
 
     it(`should return 'spectrum1d_101p.json' when spectrum1d(arr, ${dt})`, async function() {
         let res = wf.spectrum1d(arr, dt)
-        let rs = JSON.stringify(res)
-        let rt = fs.readFileSync('./test/spectrum1d_101p.json', 'utf8')
-        assert.strict.deepStrictEqual(rs, rt)
+        let rt = JSON.parse(fs.readFileSync('./test/spectrum1d_101p.json', 'utf8'))
+        //頻率軸不經FFT, 逐位相等; real/imag/ampl之末位隨'dft'核心之旋轉因子捨入而異, 以容差1e-12比對
+        assert.strict.deepStrictEqual(res.map((v) => v.freq), rt.map((v) => v.freq))
+        assertClose(res, rt, 1e-12)
     })
 
 })

@@ -3,7 +3,7 @@ import wf from '../src/WFft.mjs'
 
 
 //長度1(及2)之輸入: type='dft'與type='pow2'兩路徑須一致
-//根因: mathjs之fft於長度1之軸直接回傳原元素(number, 非Complex物件), 取.re與.im為undefined(序列化為null)
+//背景: 1.0.34前'dft'路徑於長度1之軸取得undefined(序列化為null), 故長度1之軸須以案例釘住
 //spec(fft1d/fft2d JSDoc opt.type): 'dft'為對任意n點做真實n點DFT, n=1時X[0]=x[0]; 'pow2'為補零至2冪次(最少4點)後做radix-2 FFT
 
 
@@ -26,7 +26,7 @@ function maxdiff(a, b) {
 }
 
 
-//樸素DFT預言(依定義 X[k]=Σ x[n]*exp(-i*2πnk/N), 不經mathjs), 輸入實數陣列, 回傳[re,im]對陣列
+//樸素DFT預言(依定義 X[k]=Σ x[n]*exp(-i*2πnk/N), 不經任何FFT函式庫), 輸入實數陣列, 回傳[re,im]對陣列
 function dft1(x) {
     let N = x.length
     let res = []

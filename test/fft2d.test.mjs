@@ -1,5 +1,5 @@
-import assert from 'assert'
 import wf from '../src/WFft.mjs'
+import assertClose from './tools/approx.mjs'
 
 
 describe(`fft2d`, function() {
@@ -24,7 +24,8 @@ describe(`fft2d`, function() {
 
     it(`should return correct 2D FFT output for a 2x3 real matrix`, async function() {
         let res = wf.fft2d(input)
-        assert.strict.deepStrictEqual(expected, res)
+        //浮點末位隨'dft'核心之旋轉因子捨入而異(零之位置為1e-15級雜訊), 以容差1e-12比對
+        assertClose(res, expected, 1e-12)
     })
 
 })

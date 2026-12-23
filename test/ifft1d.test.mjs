@@ -1,5 +1,5 @@
-import assert from 'assert'
 import wf from '../src/WFft.mjs'
+import assertClose from './tools/approx.mjs'
 
 
 describe(`ifft1`, function() {
@@ -37,7 +37,8 @@ describe(`ifft1`, function() {
 
     it(`should return '${JSON.stringify(res1)}' when input ${JSON.stringify(arr1)}`, async function() {
         let res = wf.ifft1d(arr1)
-        assert.strict.deepStrictEqual(res1, res)
+        //浮點末位隨'dft'核心之旋轉因子捨入而異, 以容差1e-12比對
+        assertClose(res, res1, 1e-12)
     })
 
 })

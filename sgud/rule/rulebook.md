@@ -10,7 +10,7 @@
 
 ### 規則
 
-- **R-PARAM-01.1 入口先檢**:全部對外函數於入口、先於任何運算,依參數順序由左至右檢測(資料、`dt`、`hzStart`、`hzEnd`);opt 於其後以讀取器讀取,無效者取預設、不拋錯(見 R-PARAM-01.6);`type`='dft' 與 'pow2' 兩路徑對同一輸入有一致之檢測與錯誤,不交 mathjs／ml-fft 原生處理.`spectrum*`／`filter*` 於資料檢測之後另檢最小長度,見 R-LEN-01.
+- **R-PARAM-01.1 入口先檢**:全部對外函數於入口、先於任何運算,依參數順序由左至右檢測(資料、`dt`、`hzStart`、`hzEnd`);opt 於其後以讀取器讀取,無效者取預設、不拋錯(見 R-PARAM-01.6);`type`='dft' 與 'pow2' 兩路徑對同一輸入有一致之檢測與錯誤,不交 ml-fft 原生處理.`spectrum*`／`filter*` 於資料檢測之後另檢最小長度,見 R-LEN-01.
 - **R-PARAM-01.2 資料陣列(A1,元素 N2)**:`Array.isArray` 且非空;各元素為有限 number 或數字字串(去頭尾空白後須為十進位寫法,可帶正負號、小數點、科學記號;不收 `'0x10'`、`'1,234'`、全形、`'Infinity'`、`'NaN'`、下溢字串〔非零而轉換後為 0,如 `'1e-400'`、`'4.9e-325'`;`'0e-400'`、`'5e-324'` 仍有效〕);標記字串(`'-'`、`'NP'`、`''`)、`null`、`undefined`、布林、`NaN`、`±Infinity`、BigInt、物件、包裝物件皆無效,不視為 0 或 1(K5);任一元素無效整體 throw,訊息帶索引.類陣列物件與 TypedArray 非陣列(A1),無效.
 - **R-PARAM-01.3 二維**:`mat` 須為非空**矩形**陣列(各列為陣列且長度等於第 0 列,不補 0、不截斷);訊息帶兩層索引.`ifft1d`／`ifft2d` 之元素為 `[re,im]` 長度 2 之陣列,兩者皆 N2,缺項不補 0.
 - **R-PARAM-01.4 K4 檢測之值即使用之值**:數字字串轉換後才進入運算(轉換結果寫入新陣列,不改寫呼叫端資料);`_fft1d`／`_fft2d` 以下之核心只收已轉換之數字.`filter1d`／`filter2d` 內部之 fft→ifft 以內部核心銜接,不對自產之中間值再檢.
@@ -99,15 +99,28 @@
 - 品質:變異測試 31 個全殺(還原修正之 M01～M04 只有 `unit-minlen` 抓得到;過嚴之 M30、M31〔`fft1d`/`fft2d` 加最小長度〕被 `unit-minlen` 與 `unit-len1` 抓到).
 - 破壞性變更(2026-10-31):長度不足者由回傳退化結果改為拋錯,詳 README〈Breaking changes〉.原 `unit-len1` 中對長度 1 之 `filter`／`spectrum` 斷言(全通帶回原值、頻譜欄位有限)隨規則廢止,改由 `unit-minlen` 斷言拋錯;`unit-param` 之 `spectrum2d` 基準資料由 2×4 改為 4×4(`2dq` 形狀).
 
-## R-DFT-01 `type:'dft'` 核心讀出 mathjs `fft` 結果須經 `complex()`
+## R-DFT-01 `type:'dft'` 之轉換核心(任意長度之真實 DFT,以 ml-fft 計算)
 
-**規則**:`_fft1dDft`／`_fft2dDft` 之正向(`norm`)讀出 mathjs `fft` 結果時,每個元素先以 `complex()` 轉為 Complex 再取 `.re`／`.im`.
+**規則**:
 
-**why**:mathjs 之 `fft` 對長度 1 之軸直接回傳原元素(其 `_fft` 於 `len === 1` 回 `[arr[0]]`,為 number 而非 Complex),`out[i].re` 為 `undefined`;1D 之長度 1 與 2D 之 1×1(兩軸皆長度 1)必踩,其餘形狀因至少一軸之運算產生 Complex 而無事.本規則使 `fft1d([x])` 為 `[[x,0]]`、`fft2d([[x]])` 為 `[[[x,0]]]`,與 `pow2` 之直流 bin 一致.反向(`inv`)讀出之輸入皆以 `complex(re,im)` 建構,mathjs 回傳 Complex,不需轉換(以測試鎖定長度 1).
+- **R-DFT-01.1 定義**:`type:'dft'` 為真實 n 點(m×n 點)DFT,任意長度、不補零;反轉換除以點數且只取實部;長度 1 與 1×1 回 `[[x,0]]`／`[[[x,0]]]`.
+- **R-DFT-01.2 單一核心**:一維複數轉換只有一支 `_dftLines(res, ims)`(擁有者 `src/_dftLines.mjs`;吃多條同長度之實部、虛部數值陣列,原地轉換),`_fft1dDft`／`_fft2dDft` 只做取值、共軛、轉置與組輸出,不自寫轉換;反轉換以「輸入取共軛後做正轉換再除以點數」實現.
+- **R-DFT-01.3 長度分支**:n=1 不動;n=2 自行做蝶形(ml-fft 之 n=2 旋轉因子表有誤);其他 2 冪次用 ml-fft `FFT.fft`;非 2 冪次用 Bluestein,摺積長度 `get2n(2n-1)`,chirp 角度以 `(j*j) % (2n)` 整數化簡並平移至 (-n,n] 後才取三角函數(大 j 之 `j*j` 直接乘 π 會累積角度誤差).
+- **R-DFT-01.4 全域狀態**:ml-fft `FFT.init(n)` 為模組層全域狀態(`pow2` 路徑共用),每一趟呼叫前皆重新設定,不得快取「上次之 n」.
+- **R-DFT-01.5 二維**:先逐列、轉置後逐行,各一次呼叫 `_dftLines`,使同長度之線共用一組旋轉因子與卷積核.
+- **R-DFT-01.6 取值與相依**:核心以直接索引取值,不以字串路徑(lodash `get`)逐元素讀取;不依賴 mathjs.
+- **精度**:對依定義之 O(n²) 參考解,相對誤差(分母為輸出最大絕對值)≤ 1e-13,適用測試所列長度(1～4099)與形狀(至 101×64).
 
-- 盤點指令(於套件根):`git grep --untracked -n -E "\.(re|im)\b" -- src/_fft1dDft.mjs src/_fft2dDft.mjs`
-- 站點全集(4 處):`_fft1dDft` 正向(已套:`complex(out[i])`)、`_fft1dDft` 反向(刻意不套:輸入為 Complex)、`_fft2dDft` 正向(已套:`complex(out[i][j])`)、`_fft2dDft` 反向(刻意不套:輸入為 Complex).
-- 一致性關係(`dft` 與 `pow2` 對長度 1、2):`pow2` 補零至 N 點(最少 4 點),n 整除 N 時 `pow2` 之 bin `k*N/n` 等於 `dft` 之 bin k(1D;2D 兩軸各自);`ifft` 之輸出總和等於頻譜直流分量之實部(兩路徑皆然);`ifft(fft(x))` 之前 n 點為 x(`pow2` 其後為補零之 0);全通帶(`useOneTurn:false`、`hzStart:0`、大 `hzEnd`)之 `filter` 輸出等於輸入(`pow2` 左上 n 點為輸入、其餘為 0;`filter` 長度 1 依 R-LEN-01 已改為入口拋錯,本關係只適用長度 2 以上).
-- 測試:`test/unit-len1.test.mjs`(41 案,原 45 案中 4 案隨 R-LEN-01 改為由 `unit-minlen` 斷言拋錯;含樸素 DFT 預言對 1D n=1..9、2D 1..5×1..5 全形狀);單檔:`node node_modules/mocha/bin/mocha.js --no-parallel test/unit-len1.test.mjs --timeout 180000`;全套 `npm test`.
-- 品質:變異測試 14 個變異殺死 14,其中還原本規則之 4 個(M01～M04)只有 `unit-len1` 抓得到(舊測試不抓).
+**why**:原以 mathjs `fft` 計算,時間耗在型別分派與逐元素建立 Complex 物件(512×512 約 6 秒),且非 2 冪次長度之誤差隨長度快速增大(4099 點約 6e-12).Bluestein 為自寫:既有相依 ml-fft 只有 2 冪次長度之 FFT,任意長度無對應函數;只為此新增相依不採(第 1478 項定案).
+
+- 盤點指令(於套件根):
+  - 核心呼叫(期望 4 行:1 定義、`_fft1dDft` 1、`_fft2dDft` 2):`git grep --untracked -n -E "_dftLines\(" -- src`
+  - 全域狀態設定(期望 5 個呼叫:`_dftLines` 2、`_fft1dPow2` 1、`_fft2dPow2` 2;另 `_dftLines.mjs`、`get2n.mjs` 之註解各 1):`git grep --untracked -n -F "FFT.init(" -- src`
+  - 核心檔之字串路徑取值與 lodash(期望 0):`git grep --untracked -n -E "lodash-es|\bget\(" -- src/_dftLines.mjs src/_fft1d.mjs src/_fft1dDft.mjs src/_fft1dPow2.mjs src/_fft2d.mjs src/_fft2dDft.mjs src/_fft2dPow2.mjs`
+  - mathjs 殘留(期望 0):`git grep --untracked -n -w mathjs -- src package.json package-lock.json`
+- 站點全集(經 `_dftLines` 者):`_fft1dDft`(正、反)、`_fft2dDft`(正、反,列與行);刻意不套:`_fft1dPow2`／`_fft2dPow2`(補零至 2 冪次後直接呼叫 ml-fft,行為凍結,輸出逐位不變).
+- 一致性關係(`dft` 與 `pow2` 對長度 1、2):`pow2` 補零至 N 點(最少 4 點),n 整除 N 時 `pow2` 之 bin `k*N/n` 等於 `dft` 之 bin k(1D;2D 兩軸各自);`ifft` 之輸出總和等於頻譜直流分量之實部(兩路徑皆然);`ifft(fft(x))` 之前 n 點為 x(`pow2` 其後為補零之 0);全通帶(`useOneTurn:false`、`hzStart:0`、大 `hzEnd`)之 `filter` 輸出等於輸入(`filter` 長度 1 依 R-LEN-01 入口拋錯,本關係只適用長度 2 以上).
+- 測試:`test/unit-dftcore.test.mjs`(152 案:各列長度與形狀 × 常數/脈衝/頻率/交替/極大極小/數字字串/亂數之參考解比對、反轉換與往返、線性/Parseval/共軛對稱/循環平移、ml-fft 全域狀態不外漏、`pow2` 補零)、`test/unit-len1.test.mjs`(41 案,長度 1、2);參考解 `test/tools/dftRef.mjs`(整數取餘角度、Neumaier 補償加總,不經任何 FFT 函式庫)、案例 `test/tools/dftCases.mjs`;單檔:`node node_modules/mocha/bin/mocha.js test/unit-dftcore.test.mjs --timeout 180000`;全套 `npm test`.
+- 已知限制:ml-fft 以遞推產生旋轉因子,大 2 冪次長度(65536)之誤差約 9e-15(較直接計算大數倍,仍遠低於 1e-13);`ifft(fft(x))` 之往返誤差於 65537 點約 2.4e-13(兩次轉換累積),不在上列 1e-13 之適用範圍.
+- 破壞性變更(晚於 1.0.102):`type:'dft'` 之值末位不同(非 2 冪次大長度與舊版之差可超過 1e-13,因舊版誤差較大),形狀、訊息與 `pow2` 輸出不變;詳 README〈Breaking changes〉.
 - 破壞性變更(2026-10-31):`type:'dft'` 長度 1 之 `fft1d`／`fft2d` 由 `[[undefined,undefined]]` 改為 `[[x,0]]`;`useOneTurn:false` 之 `filter1d`／`filter2d` 對長度 1 由回 0 改為回原值(1.0.34;其後 R-LEN-01 將長度 1 之 `filter`／`spectrum` 改為入口拋錯);詳 README〈Breaking changes〉.

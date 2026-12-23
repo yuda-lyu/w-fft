@@ -1,51 +1,43 @@
-import get from 'lodash-es/get.js'
-import size from 'lodash-es/size.js'
-import { fft, ifft, complex } from 'mathjs'
+import _dftLines from './_dftLines.mjs'
 
 
-//基於mathjs, 直接對任意n點做真實n點DFT(對齊MATLAB fft), 不補零至2冪次
-//mathjs對任意n: 2冪次走Cooley-Tukey, 其餘走Chirp-Z(CZT), 皆為真實n點DFT
+//直接對任意n點做真實n點DFT(對齊MATLAB fft), 不補零至2冪次; 轉換核心見_dftLines.mjs
+//arr須已由入口檢測並轉換(實數為number陣列, inv為[re,im]之number對陣列)
 function _fft1dDft(arr, mode = 'norm') {
 
     //n
-    let n = size(arr)
-    // console.log('n', n)
+    let n = arr.length
 
-    //fft
-    let res = []
+    //re, im
+    let re = new Array(n)
+    let im = new Array(n)
     if (mode === 'norm') {
-
-        //fill, 實數輸入(虛部視為0)
-        let cs = new Array(n)
         for (let i = 0; i < n; i++) {
-            cs[i] = get(arr, i, 0)
-        }
-
-        //fft, 回傳mathjs Complex物件陣列(含re, im); 但長度1時mathjs直接回傳原元素(number, 非Complex)
-        let out = fft(cs)
-
-        //res, 以complex()統一轉為Complex後再取re, im(長度1之number得[x, 0])
-        for (let i = 0; i < n; i++) {
-            let c = complex(out[i])
-            res.push([c.re, c.im])
+            re[i] = arr[i]
+            im[i] = 0
         }
     }
     else {
-
-        //fill, 複數輸入[[re,im],...]
-        let cs = new Array(n)
+        //反轉換: x=conj(DFT(conj(X)))/n, 只取實部故外層共軛不影響
         for (let i = 0; i < n; i++) {
-            let _i = get(arr, `${i}.0`, 0)
-            let _j = get(arr, `${i}.1`, 0)
-            cs[i] = complex(_i, _j)
+            re[i] = arr[i][0]
+            im[i] = -arr[i][1]
         }
+    }
 
-        //ifft, mathjs之ifft已正規化(內部除以n), round-trip可還原原訊號
-        let out = ifft(cs)
+    _dftLines([re], [im])
 
-        //res, 只取實部
+    //res
+    let res = []
+    if (mode === 'norm') {
         for (let i = 0; i < n; i++) {
-            res.push(out[i].re)
+            res.push([re[i], im[i]])
+        }
+    }
+    else {
+        //ifft已正規化(除以n), round-trip可還原原訊號; 只取實部
+        for (let i = 0; i < n; i++) {
+            res.push(re[i] / n)
         }
     }
 
