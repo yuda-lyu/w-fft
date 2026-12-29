@@ -6,6 +6,7 @@ import wf from '../src/WFft.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import { parseN2, chkNum } from '../src/_chkParam.mjs'
 import expectInvalid from './tools/expectInvalid.mjs'
+import assertClose from './tools/approx.mjs'
 
 
 //規格: 跨套件之[輸入參數之檢測機制](輸入參數之檢測機制.md), 本檔為其§8測試矩陣之翻譯
@@ -421,10 +422,12 @@ describe(`dt, hzStart and hzEnd`, function() {
         })
 
         it(`should accept zero for hzStart and hzEnd when ${name}`, async function() {
-            //spec §3.2 非負數: 0有效(直流濾波)
+            //spec §3.2 非負數: 0有效(直流濾波), 輸出與輸入同形狀, 各值皆為輸入之平均
             let r0 = f(1, 0, 0, {})
             assert.strict.deepStrictEqual(r0, f(1, '0', '0', {}))
-            assert.strict.ok(r0.length > 0)
+            let d = name === 'filter1d' ? arr : mat
+            let mean = d.flat().reduce((s, v) => s + v, 0) / d.flat().length
+            assertClose(r0, name === 'filter1d' ? arr.map(() => mean) : mat.map((row) => row.map(() => mean)), 1e-9)
         })
 
     }
@@ -432,9 +435,7 @@ describe(`dt, hzStart and hzEnd`, function() {
     it(`should accept a large finite hzEnd as passthrough when filter1d`, async function() {
         //spec §3.2: 有限大數有效(Infinity無效); 以1e9代替無上限
         let res = wf.filter1d([1, 2, 3, 4, 5, 6, 7, 8], 1, 0, 1e9)
-        for (let i = 0; i < 8; i++) {
-            assert.strict.ok(Math.abs(res[i] - (i + 1)) < 1e-9)
-        }
+        assertClose(res, [1, 2, 3, 4, 5, 6, 7, 8], 1e-9)
     })
 
 })
@@ -755,6 +756,25 @@ describe(`opt`, function() {
             assert.strict.deepStrictEqual(msgs, [])
         })
 
+        it(`should warn only once per process for the same key, whatever the reason or the funLog, when ${en.name}`, async function() {
+            //spec(JSDoc opt.debug): 同一函數之同一鍵於同一行程只警告一次, 其後即使無效之原因不同或改用其他funLog亦不再輸出; 結果不受影響
+            getOptReader.resetWarned()
+            let m = mark(en)
+            let l1 = []
+            let l2 = []
+            let optGetThrow = {
+                debug: true,
+                funLog: (msg, info) => l1.push(info.reason),
+                get type() {
+                    throw new Error('boom')
+                },
+            }
+            assert.strict.deepStrictEqual(en.call(m.d, optGetThrow), m.rDft)
+            assert.strict.deepStrictEqual(en.call(m.d, { debug: true, funLog: (msg, info) => l2.push(info.reason), type: 'abc' }), m.rDft)
+            assert.strict.deepStrictEqual([l1, l2], [['unreadable'], []])
+            getOptReader.resetWarned()
+        })
+
     }
 
     for (let name of ['fft1d', 'ifft1d', 'fft2d', 'ifft2d']) {
@@ -932,7 +952,8 @@ describe(`opt.useOneTurn`, function() {
         ]
         let rt = wf.filter2d(mat, 1, 0, 0.3, { useOneTurn: true })
         let rf = wf.filter2d(mat, 1, 0, 0.3, { useOneTurn: false })
-        assert.strict.ok(rt.every((row) => row.every((v) => Math.abs(v - 3) < 1e-9)))
+        assertClose(rt, mat.map((row) => row.map(() => 3)), 1e-9)
+        assert.strict.deepStrictEqual(rf.map((row) => row.length), [4, 4, 4, 4])
         assert.strict.ok(rf.some((row) => row.some((v) => Math.abs(v - 3) > 0.5)))
     })
 

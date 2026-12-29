@@ -1,5 +1,6 @@
 import assert from 'assert'
 import wf from '../src/WFft.mjs'
+import assertClose from './tools/approx.mjs'
 
 
 describe(`filter2d`, function() {
@@ -28,15 +29,9 @@ describe(`filter2d`, function() {
     })
 
     it(`should return output approximately equal to input when band is passthrough [0, 1e9]`, async function() {
+        //spec: 帶通涵蓋全部頻率時輸出等於輸入, 形狀亦同(assertClose以期望值之形狀走訪, 並驗列數與各列長度)
         let res = wf.filter2d(input, dt, 0, 1e9)
-        for (let i = 0; i < input.length; i++) {
-            for (let j = 0; j < input[i].length; j++) {
-                assert.ok(
-                    Math.abs(res[i][j] - input[i][j]) < 1e-9,
-                    `res[${i}][${j}]=${res[i][j]} differs from input[${i}][${j}]=${input[i][j]} by more than 1e-9`
-                )
-            }
-        }
+        assertClose(res, input, 1e-9)
     })
 
     it(`should return output where every cell equals the mean of input when band is DC-only [0, 0]`, async function() {
@@ -50,15 +45,9 @@ describe(`filter2d`, function() {
         }
         let mean = sum / count
 
+        //spec: 只通過直流時輸出與輸入同形狀, 各格皆為平均(assertClose以期望值之形狀走訪, 並驗列數與各列長度)
         let res = wf.filter2d(input, dt, 0, 0)
-        for (let i = 0; i < res.length; i++) {
-            for (let j = 0; j < res[i].length; j++) {
-                assert.ok(
-                    Math.abs(res[i][j] - mean) < 1e-9,
-                    `res[${i}][${j}]=${res[i][j]} differs from mean=${mean} by more than 1e-9`
-                )
-            }
-        }
+        assertClose(res, input.map((row) => row.map(() => mean)), 1e-9)
     })
 
 })

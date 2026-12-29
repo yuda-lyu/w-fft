@@ -1,5 +1,6 @@
 import assert from 'assert'
 import wf from '../src/WFft.mjs'
+import assertClose from './tools/approx.mjs'
 
 
 //長度1(及2)之輸入: type='dft'與type='pow2'兩路徑須一致
@@ -109,6 +110,7 @@ describe(`length-1 input (type='dft' vs type='pow2')`, function() {
             assert.strict.deepStrictEqual(r1[0].length, 2)
             assert.strict.ok(r1[0].every((v) => typeof v === 'number' && Number.isFinite(v)))
             let r2 = wf.fft2d([[5]])
+            assert.strict.deepStrictEqual([r2.length, r2[0].length, r2[0][0].length], [1, 1, 2])
             assert.strict.ok(r2[0][0].every((v) => typeof v === 'number' && Number.isFinite(v)))
         })
 
@@ -191,6 +193,27 @@ describe(`length-1 input (type='dft' vs type='pow2')`, function() {
             let rp = wf.fft1d([5], { type: 'pow2' })
             assert.strict.deepStrictEqual(rp, [[5, 0], [5, 0], [5, 0], [5, 0]])
         })
+
+        it(`should return a 4x4 matrix with every bin [x,0] when fft2d 1x1 with type='pow2'`, async function() {
+
+            //spec: 'pow2'對1×1補零至4×4, 其DFT各bin皆為x
+            let rp = wf.fft2d([[5]], { type: 'pow2' })
+            let row = [[5, 0], [5, 0], [5, 0], [5, 0]]
+            assert.strict.deepStrictEqual(rp, [row, row, row, row])
+        })
+
+        for (let type of ['dft', 'pow2']) {
+            it(`should return plain numbers and drop the imaginary part when ifft1d and ifft2d (type=${type})`, async function() {
+
+                //spec(ifft1d,ifft2d JSDoc @return): 元素為數字而非[re,im], 只回反轉換之實部, 虛部捨去
+                //X=[0,2i,0,0]之反轉換x[j]=(2i/4)*exp(i*2πj/4)=[0.5i,-0.5,-0.5i,0.5], 實部為[0,-0.5,0,0.5]
+                let X = [[0, 0], [0, 2], [0, 0], [0, 0]]
+                assertClose(wf.ifft1d(X, { type }), [0, -0.5, 0, 0.5], 1e-15)
+                let zero = [[0, 0], [0, 0], [0, 0], [0, 0]]
+                let row = [0, -0.125, 0, 0.125]
+                assertClose(wf.ifft2d([X, zero, zero, zero], { type }), [row, row, row, row], 1e-15)
+            })
+        }
 
         for (let [m, n] of [[1, 1], [1, 2], [2, 1], [2, 2]]) {
             it(`should have dft bin [i][j] equal pow2 bin [i*Nr/m][j*Nc/n] when fft2d ${m}x${n}`, async function() {

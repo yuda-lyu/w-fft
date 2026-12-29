@@ -1,6 +1,7 @@
 import assert from 'assert'
 import wf from '../src/WFft.mjs'
 import expectInvalid from './tools/expectInvalid.mjs'
+import assertClose from './tools/approx.mjs'
 
 
 //規格: 本套件規則帳本R-LEN-01(輸入長度不足以產生有意義之頻譜或濾波結果時, 入口即拋錯), 與既有檢測同通道(同步throw Error, `invalid <名稱>: must be <描述>`, 不帶值)
@@ -31,6 +32,12 @@ let mkArr = (n) => Array.from({ length: n }, (_, i) => 2 * i + 3)
 
 //m×n矩陣, 各元素相異
 let mkMat = (m, n) => Array.from({ length: m }, (_, i) => Array.from({ length: n }, (_, j) => (i + 1) * 10 + j + 1.5))
+
+//outLen, 單一方向之輸出點數: 轉換後點數N('pow2'為補零後之2冪次, 最少4), 頻譜取正頻半部floor(N/2), 濾波取N
+let outLen = (name, n, opt) => {
+    let N = opt !== undefined && opt.type === 'pow2' ? Math.max(4, 2 ** Math.ceil(Math.log2(n))) : n
+    return name.startsWith('spectrum') ? Math.floor(N / 2) : N
+}
 
 //兩個同長數字陣列之最大絕對誤差
 let maxdiff = (a, b) => a.length === b.length ? Math.max(0, ...a.map((v, i) => Math.abs(v - b[i]))) : Infinity
@@ -65,10 +72,11 @@ describe(`minimum input length: 1D (spectrum1d, filter1d)`, function() {
         for (let n of [fn.min, fn.min + 1, fn.min + 2, 16]) {
             it(`should not throw when ${fn.name} with ${n} elements (>= minimum ${fn.min}) in both dft and pow2, both useOneTurn`, async function() {
 
-                //spec R-LEN-01: 恰為最小長度及以上者不拋
+                //spec R-LEN-01: 恰為最小長度及以上者不拋, 輸出點數依JSDoc
                 for (let opt of optsAll) {
                     let res = fn.call(mkArr(n), opt)
-                    assert.strict.ok(Array.isArray(res) && res.length > 0)
+                    assert.strict.ok(Array.isArray(res))
+                    assert.strict.deepStrictEqual(res.length, outLen(fn.name, n, opt))
                 }
             })
         }
@@ -153,10 +161,10 @@ describe(`minimum input length: 2D (spectrum2d, filter2d)`, function() {
                 else {
                     it(`should not throw when ${fn.name} ${m}x${n} (each axis >= minimum) in both dft and pow2, both useOneTurn`, async function() {
 
-                        //spec R-LEN-01: 各軸恰為最小長度及以上者不拋
+                        //spec R-LEN-01: 各軸恰為最小長度及以上者不拋, 輸出之列數與各列長度依JSDoc
                         for (let opt of optsAll) {
                             let res = fn.call(mkMat(m, n), opt)
-                            assert.strict.ok(Array.isArray(res) && res.length > 0)
+                            assert.strict.deepStrictEqual(res.map((row) => row.length), new Array(outLen(fn.name, m, opt)).fill(outLen(fn.name, n, opt)))
                         }
                     })
                 }
@@ -185,9 +193,9 @@ describe(`minimum input length: 2D (spectrum2d, filter2d)`, function() {
         let mat = mkMat(2, 2)
         for (let useOneTurn of oneTurns) {
             let opt = { useOneTurn }
-            assert.strict.ok(maxdiff(wf.filter2d(mat, 1, 0, 1e6, opt).flat(), mat.flat()) < 1e-9)
-            assert.strict.ok(maxdiff(wf.filter2d(mat, 1, 0, 0.01, opt).flat(), [17, 17, 17, 17]) < 1e-9)
-            assert.strict.ok(maxdiff(wf.filter2d(mat, 1, 0.01, 1e6, opt).flat(), mat.flat().map((v) => v - 17)) < 1e-9)
+            assertClose(wf.filter2d(mat, 1, 0, 1e6, opt), mat, 1e-9)
+            assertClose(wf.filter2d(mat, 1, 0, 0.01, opt), [[17, 17], [17, 17]], 1e-9)
+            assertClose(wf.filter2d(mat, 1, 0.01, 1e6, opt), mat.map((row) => row.map((v) => v - 17)), 1e-9)
         }
     })
 
@@ -198,7 +206,7 @@ describe(`minimum input length: 2D (spectrum2d, filter2d)`, function() {
         for (let type of types) {
             for (let useOneTurn of oneTurns) {
                 let res = wf.spectrum2d(mat, 1, { type, useOneTurn })
-                assert.strict.deepStrictEqual([res.length, res[0].length], [2, 2])
+                assert.strict.deepStrictEqual(res.map((row) => row.length), [2, 2])
                 assert.strict.ok(Math.abs(res[0][0].real - 48) < 1e-9)
                 assert.strict.ok(Math.abs(res[0][1].real - (-8)) < 1e-9 && Math.abs(res[0][1].imag - 8) < 1e-9)
                 assert.strict.ok(Math.abs(res[1][0].real - (-8)) < 1e-9 && Math.abs(res[1][0].imag - 8) < 1e-9)

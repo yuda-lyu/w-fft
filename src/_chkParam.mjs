@@ -6,6 +6,7 @@ import isenum from 'wsemi/src/isenum.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
 import chkValue from 'wsemi/src/chkValue.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
+import get2n from './get2n.mjs'
 
 
 //純量N2之範圍子型對應chkValue之範圍設定: 正數(大於0)與非負數(大於等於0), 訊息之種類描述由chkValue組成; 凍結之常數, 不於每次檢測配置物件
@@ -147,6 +148,21 @@ function chkMinShape(vs, name, minRows, minCols) {
 }
 
 
+//由dt計算單一方向之頻率間隔df, 並判定dt是否可用(spectrum1d,spectrum2d,filter1d,filter2d共用之唯一判準, 二維之兩個方向各呼叫一次), 回傳df
+//len為該方向之輸入點數; n為轉換後之點數('pow2'為補零後之2冪次); 週期useOneTurn為true時取dt*(n-1), 為false時取dt*n
+//dt為有限正數但過大時, 週期溢位而df為0; 過小時, df或最高頻率df*(n-1)溢位為Infinity; 兩者皆無從得出頻率軸, 視同無效之dt, 同步throw相同訊息
+//df*(n-1)為有限數即表示df亦為有限數(n至少2, 已由chkMinLen,chkMinShape保證)
+//此判定須用到點數與opt, 於各參數檢測與opt讀取之後、轉換之前呼叫, 見sgud/rule/rulebook.md R-DT-01
+function chkDf(dt, len, useOneTurn, type) {
+    let n = type === 'pow2' ? get2n(len) : len
+    let df = 1 / (dt * (useOneTurn ? n - 1 : n))
+    if (!(df > 0 && df * (n - 1) < Infinity)) {
+        throw new Error('invalid dt: must be a positive number')
+    }
+    return df
+}
+
+
 //opt之讀取器(wsemi getOptReader; 規格V4丙, K3, V11): name為函數名(警告訊息之前綴), opt為呼叫端之opt, 不改寫
 //opt須為一般物件(只看原型: Object.prototype, null, 或他realm之原生Object原型; 不讀Symbol.toStringTag), 只讀其自有屬性, 每鍵只取一次(存取器只呼叫一次)
 //opt為undefined或null視為未給; 給了而非一般物件(陣列,函數,Date,Map,類別實例,原始值)或判型拋錯(已撤銷之Proxy等)時, 各鍵視為未給, 全部取預設, 不報錯
@@ -168,4 +184,4 @@ function optUseOneTurn(rd) {
 }
 
 
-export { parseN2, chkNum, chkArr, chkArrCplx, chkMat, chkMatCplx, chkMinLen, chkMinShape, getOpt, optType, optUseOneTurn }
+export { parseN2, chkNum, chkArr, chkArrCplx, chkMat, chkMatCplx, chkMinLen, chkMinShape, chkDf, getOpt, optType, optUseOneTurn }

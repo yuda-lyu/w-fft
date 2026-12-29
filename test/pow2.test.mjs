@@ -77,6 +77,7 @@ describe(`type='pow2'`, function() {
         ]
         let rm = wf.fft2d(mat, { type: 'pow2' })
         let res = wf.ifft2d(rm, { type: 'pow2' })
+        assert.strict.deepStrictEqual(_.map(res, _.size), [4, 4, 4, 4])
         assert.strict.ok(maxdiff(mat, res) < 1e-12)
     })
 
@@ -122,6 +123,14 @@ describe(`type='pow2'`, function() {
         assert.strict.ok(maxdiff(_.map(_.flatten(sd), 'ampl'), _.map(_.flatten(sp), 'ampl')) < 1e-12)
         let fd = wf.filter2d(mat, 0.5, 0.3, 0.8)
         let fp = wf.filter2d(mat, 0.5, 0.3, 0.8, { type: 'pow2' })
+
+        //形狀: maxdiff攤平後比對, 列數與各列長度另驗(頻譜為floor(4/2)×floor(4/2), 濾波為4×4)
+        for (let s of [sd, sp]) {
+            assert.strict.deepStrictEqual(_.map(s, _.size), [2, 2])
+        }
+        for (let f of [fd, fp]) {
+            assert.strict.deepStrictEqual(_.map(f, _.size), [4, 4, 4, 4])
+        }
         assert.strict.ok(maxdiff(fd, fp) < 1e-12)
     })
 

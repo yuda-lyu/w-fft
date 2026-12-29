@@ -17,7 +17,7 @@ import filter2d from './filter2d.mjs'
  *
  * 輸入參數檢測：各函數之必要參數(數據、dt、hzStart、hzEnd)皆於入口先檢測(dft與pow2兩路徑一致)，無效時同步throw Error，訊息格式為`invalid <名稱>: must be <種類描述>`且不帶輸入值。
  * 數據陣列(含二維矩陣)之元素種類為有效數字：有限數字或數字字串(轉換為數字後才運算)，非數字(含'-'、'NP'、''、null、布林、NaN、Infinity、下溢字串'1e-400')一律無效，不視為0；
- * dt、hzStart、hzEnd為有效數字(dt須為正數，頻率須為非負數)。
+ * dt、hzStart、hzEnd為有效數字(dt須為正數，頻率須為非負數)；dt雖為正數，但過大或過小而算不出頻率軸者亦視為無效。
  * opt為選填：opt須為一般物件(只讀其自有屬性)，opt.useOneTurn為布林(只收true或false)，opt.type為列舉字串('dft'或'pow2')；
  * opt未給(undefined或null)、給了而非一般物件、或其鍵給了而無效(含讀取拋錯)時，視為未給而取預設，不throw Error；opt.debug為true時另輸出不含輸入值之警告。詳見各函數說明。
  *
